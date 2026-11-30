@@ -1,0 +1,93 @@
+"""Private MCP integration server. The first slice accepts public-read manifests only."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+
+from jsonschema import Draft202012Validator
+from mcp import types
+from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from starlette.applications import Starlette
+from starlette.datastructures import Headers
+from starlette.responses import Response
+from starlette.routing import Route
+
+from .policy import Denied, Registry, Scope
+from .transport import Origin, fetch
+
+
+def app_for(
+    registry: Registry, tenants: dict[str, Scope], origins: dict[tuple[Scope, str], Origin]
+):
+    server = Server("botmerge")
+    manager = StreamableHTTPSessionManager(
+        app=server, json_response=True, stateless=True, max_request_body_size=16384
+    )
+
+    def current() -> Scope:
+        request = server.request_context.request
+        if request is None:
+            raise Denied("Missing authenticated request")
+        return request.state.bot_scope
+
+    @server.list_tools()
+    async def list_tools():
+        entries = await asyncio.to_thread(registry.active, current())
+        return [
+            types.Tool(
+                name=name,
+                description=config["description"],
+                inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+            )
+            for name, (_, config) in entries.items()
+        ]
+
+    @server.call_tool(validate_input=False)
+    async def call_tool(name: str, arguments: dict):
+        scope = current()
+
+        def execute():
+            entry = registry.active(scope).get(name)
+            if not entry or arguments:
+                raise Denied()
+            grant, cfg = entry
+            data = fetch(
+                origins[scope, cfg["source"]],
+                cfg["path"],
+                "application/json",
+                admit=lambda send: registry.admit(scope, grant, send),
+            )
+            payload = json.loads(data)
+            if not Draft202012Validator(cfg["schema"]).is_valid(payload):
+                raise Denied()
+            filtered = {key: payload[key] for key in cfg["fields"] if key in payload}
+            return {"data": filtered, "grant": str(grant)}
+
+        try:
+            return await asyncio.to_thread(execute)
+        except Exception:  # noqa: BLE001 -- redact errors at the MCP disclosure boundary
+            # Upstream response text and credential-bearing exceptions must stay internal.
+            return types.CallToolResult(
+                isError=True,
+                content=[types.TextContent(type="text", text="Tool unavailable or unauthorized")],
+            )
+
+    class Endpoint:
+        async def __call__(self, scope, receive, send):
+            headers = Headers(scope=scope)
+            owner_scope = tenants.get(headers.get("authorization", ""))
+            if not owner_scope or headers.get("origin"):
+                await Response(status_code=403)(scope, receive, send)
+                return
+            scope.setdefault("state", {})["bot_scope"] = owner_scope
+            await manager.handle_request(scope, receive, send)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with manager.run():
+            yield
+
+    return Starlette(
+        routes=[Route("/mcp", Endpoint(), methods=["POST", "GET", "DELETE"])], lifespan=lifespan
+    )

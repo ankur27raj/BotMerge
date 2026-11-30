@@ -1,0 +1,95 @@
+"""Postgres ordering primitive for approved dispatch and single-use release."""
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+
+@dataclass(frozen=True)
+class Scope:
+    tenant: UUID
+    bot: UUID
+
+
+class Denied(Exception):
+    pass
+
+
+class Registry:
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+
+    def initialize(self) -> None:
+        with psycopg.connect(self.dsn) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS bm_scope (
+                       tenant uuid NOT NULL, bot uuid NOT NULL, PRIMARY KEY(tenant, bot))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS bm_grant (
+                       tenant uuid NOT NULL, bot uuid NOT NULL, id uuid NOT NULL,
+                       name text NOT NULL, config jsonb NOT NULL, active boolean NOT NULL,
+                       PRIMARY KEY(tenant, bot, id),
+                       FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot))""")
+            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS bm_active_tool
+                       ON bm_grant(tenant,bot,name) WHERE active""")
+
+    def create(self, scope: Scope) -> None:
+        with psycopg.connect(self.dsn) as db:
+            db.execute(
+                "INSERT INTO bm_scope VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                (scope.tenant, scope.bot),
+            )
+
+    @contextmanager
+    def guard(self, scope: Scope) -> Iterator[psycopg.Connection]:
+        with psycopg.connect(self.dsn) as db:
+            db.execute("SET LOCAL lock_timeout = '2s'")
+            row = db.execute(
+                "SELECT bot FROM bm_scope WHERE tenant=%s AND bot=%s FOR UPDATE",
+                (scope.tenant, scope.bot),
+            ).fetchone()
+            if not row:
+                raise Denied("Unknown scope")
+            yield db
+
+    def publish(self, scope: Scope, name: str, config: dict) -> UUID:
+        grant = uuid4()
+        with self.guard(scope) as db:
+            db.execute(
+                "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND name=%s",
+                (scope.tenant, scope.bot, name),
+            )
+            db.execute(
+                "INSERT INTO bm_grant VALUES (%s,%s,%s,%s,%s,true)",
+                (scope.tenant, scope.bot, grant, name, Jsonb(config)),
+            )
+        return grant
+
+    def revoke(self, scope: Scope, grant: UUID) -> None:
+        with self.guard(scope) as db:
+            db.execute(
+                "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND id=%s",
+                (scope.tenant, scope.bot, grant),
+            )
+
+    def active(self, scope: Scope) -> dict:
+        with psycopg.connect(self.dsn) as db:
+            rows = db.execute(
+                """SELECT name,id,config FROM bm_grant
+                WHERE tenant=%s AND bot=%s AND active ORDER BY name""",
+                (scope.tenant, scope.bot),
+            )
+            return {name: (grant, config) for name, grant, config in rows}
+
+    def admit(self, scope: Scope, grant: UUID, handoff: Callable[[], None]) -> None:
+        with self.guard(scope) as db:
+            allowed = db.execute(
+                """SELECT 1 FROM bm_grant WHERE tenant=%s AND bot=%s
+                AND id=%s AND active""",
+                (scope.tenant, scope.bot, grant),
+            ).fetchone()
+            if not allowed:
+                raise Denied("Authorization withdrawn")
+            handoff()

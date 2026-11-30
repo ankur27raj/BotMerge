@@ -1,0 +1,7 @@
+# Local foundation and protocol compatibility
+
+The first Build checkpoint uses the official Python MCP SDK 1.30.0, low-level dynamic registry handlers, an independent SDK client and private Streamable HTTP. The pair actually negotiated revision 2025-11-25. Subsequent upgrades must re-run listing, calling, authentication and stale-grant tests and record the negotiated revision. The latest published specification includes a newer lifecycle. [MCP protocol changes](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
+
+The host provided Python 3.9 as the system interpreter and had neither a PostgreSQL CLI nor Docker on PATH. Use a project-local Python 3.12 environment, lock dependencies and start a temporary PostgreSQL instance for local tests. The pgserver binary dependency is development-only. A hosted database and maintained deployment image remain a separate gate. Fixture data is held in separate SQLite stores.
+
+Use one database guard per tenant and bot for the current bot-local grants. Replacement creates a new grant ID and invalidates the previous grant atomically. Real connection handoff tests cover both release orderings. A future source- or tenant-wide revocation must cover every affected bot with a shared higher-level guard or an equivalent ordering proof before sources can share grants. Browser release, vendor signals and protected context require their own integration tests.

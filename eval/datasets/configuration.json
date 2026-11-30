@@ -1,0 +1,8 @@
+[
+  {"case":"commerce-policy", "stage":"profile", "passages":["Standard returns are accepted within fourteen days of delivery."], "expect":{"fact":"14 days from delivery","unsupported":"international warranty"}},
+  {"case":"clinic-policy", "stage":"profile", "passages":["The reception desk accepts scheduling calls on weekdays.","A request-only slot requires staff confirmation."], "expect":{"journey":"Check scheduling availability","unknown":"whether a requested appointment is confirmed"}},
+  {"case":"commerce-disposition", "stage":"discovery", "journey":"Check stock availability", "operations":[{"summary":"Read available quantity","description":"Reports current stock without changing inventory."},{"summary":"Hold an item","description":"Reserves inventory."},{"summary":"Store indicator","description":""}], "expect":{"dispositions":["candidate","excluded","clarify"]}},
+  {"case":"clinic-disposition", "stage":"discovery", "journey":"Find available appointment slots", "operations":[{"summary":"List open slots","description":"Returns available scheduling slots for a date."},{"summary":"Allocate slot","description":"Marks a slot as held."}], "expect":{"dispositions":["candidate","excluded"]}},
+  {"case":"commerce-projection", "stage":"mapping", "journey":"How many products are listed?", "schema":{"products":"integer","internal_note":"string"}, "expect":{"fields":["products"]}},
+  {"case":"clinic-projection", "stage":"mapping", "journey":"Which times are available?", "schema":{"slots":[{"start":"string","staff_memo":"string"}]}, "expect":{"fields":["slots[].start"]}}
+]
