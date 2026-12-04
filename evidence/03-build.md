@@ -35,3 +35,26 @@ The successful run took **24.275 s end to end**, including **22.502 s** in the t
 ## Persistent onboarding and owner authorization on 4 December 2026
 
 The PostgreSQL worker saved the verified page, profile and completed source mappings independently. An owner session and the current draft revision were required to change a review. A repeated creation request produced one bot, including two simultaneous submissions. The tests rejected a stale approval, missing attestation, approval of a held or excluded operation, and an unrelated tenant. Publishing activated only the selected fields in the same transaction as the publication pointer. Revoking one operation prevented the final ASGI writer from releasing an already-buffered answer. Unpublishing invalidated viewer admission. These checks used deterministic inference, temporary PostgreSQL and synthetic input.
+
+## Owner dashboard and embedded widget on 4 December 2026
+
+Chrome drove the same sign-in, authorization, review and publication controls available to the owner. The live run used the dedicated Gemini adapter with `gemini-3.5-flash-lite`, the synthetic commerce site, PostgreSQL and the private MCP gateway. There were no CLI approvals, manual endpoint mappings or provider fallbacks. The fixture operator had pre-registered the two permitted source origins and their public-read exposure limits.
+
+| Run and stage | Latency (ms) | Input / output tokens | Observed result |
+|---|---:|---:|---|
+| Initial browser run · profile | 1,603 | 101 / 178 | Valid profile |
+| Initial · Basic question | 3,794 | 162 / 12 | Cited the fourteen-day return policy |
+| Initial · catalog mapping | 2,001 | Unknown | Provider HTTP 503 |
+| Independent-viewer run · profile | 5,092 | 101 / 173 | Valid profile |
+| Independent viewer · Basic question | 4,639 | 162 / 19 | Cited the return policy in a fresh browser context |
+| Catalog mapping | 1,464 | Unknown | Provider HTTP 503 |
+| Explicit dashboard retry | 4,754 | Unknown | Provider HTTP 503 |
+| Saved-draft retry after restart | 5,120 | 324 / 132 | Catalog field and held operation returned for review |
+| Widget · published catalog | 5,120 | 177 / 21 | MCP returned 12 products |
+| Widget · same publication after restart | 6,059 | 177 / 21 | MCP returned 12 products again |
+
+Across these two browser runs there were **10 Gemini requests, seven structured responses, three HTTP 503s and 1,760 reported tokens**. The provider supplied no usage for the failed requests. The previous milestone’s unclassified mapping failure remains recorded above. The three new failures occurred at the provider call before any mapping was returned. A subsequent retry succeeded on the same stored profile with the same mapping prompt and schema. The provider’s underlying cause remains unknown.
+
+The Basic publication stayed active during the failed Connected draft and review. The invited viewer had no owner cookie. A question about an unsupported warranty produced an abstention. In the dashboard, the owner-role browser explicitly attested to the catalog read and its projected field, rejected the held indicator, and saved a clarification that survived reload. The mutating GET and checkout POST stayed excluded. Publication revision 13 served the approved catalog count. A second service restart restored it. Unpublishing at revision 14 blocked both a new frame and the open viewer; the database then held zero active grants. The recovered review-to-widget browser segment took 12.547 s, and the restart-to-unpublish segment took 6.726 s. These timings exclude the delay between explicit retries.
+
+The final browser-enabled pytest run passed 37 tests in 14.38 s. The deterministic Chrome regression uses fresh temporary PostgreSQL, synthetic model responses, real HTTP and MCP, and the normal owner and viewer interfaces. It covers a failed mapping, explicit retry, clarification, grant revocation and unpublication. Regression setup also found that the packaged PostgreSQL launcher split the ampersand in the checkout path when constructing its socket argument. The dashboard now uses a private, short socket directory independent of the persistent data path. The default launch and a path containing spaces and an ampersand were tested. The frozen Python setup, clean frontend install, TypeScript/Vite build, Ruff, mypy and the original MCP CLI demo passed. Codex model selection and reasoning effort were unobserved. No external deployment or held-out evaluation was performed.

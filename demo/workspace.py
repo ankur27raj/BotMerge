@@ -1,13 +1,17 @@
 """Launch the persistent, loopback-only BotMerge owner workspace and commerce fixtures."""
 
 import argparse
+import fcntl
 import os
 import secrets
+import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-import pgserver
 import uvicorn
+from pgserver import initdb, pg_ctl  # type: ignore[attr-defined]  # generated binary wrappers
+from pgserver.utils import PostmasterInfo
+from psycopg.conninfo import make_conninfo
 
 from botmerge.dashboard import make_dashboard
 from botmerge.inference import Gemini
@@ -29,6 +33,41 @@ def private_value(path: Path) -> str:
 
 
 @contextmanager
+def local_postgres(root: Path):
+    """Keep the database persistent and the Unix socket private and short."""
+    data = root / "pgdata"
+    data.mkdir(mode=0o700, exist_ok=True)
+    with (root / "workspace.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("This workspace is already running") from None
+        if not (data / "PG_VERSION").exists():
+            initdb(["--auth-local=trust", "--encoding=utf8", "-U", "postgres"], pgdata=data)
+        existing = PostmasterInfo.read_from_pgdata(data)
+        if existing and existing.is_running() and existing.status == "ready":
+            # A surviving database can be adopted after the workspace process exits.
+            if (
+                existing.pgdata.resolve() != data.resolve()
+                or not existing.socket_dir
+                or existing.hostname
+            ):
+                raise RuntimeError("Expected the workspace's local PostgreSQL socket")
+            yield existing.get_uri()
+            return
+        with tempfile.TemporaryDirectory(prefix="bm-pg-", dir="/tmp") as socket_dir:
+            # pg_ctl forwards -o via a shell. Only the generated /tmp path enters -o.
+            pg_ctl(
+                ["-w", "-o", f"-h '' -k {socket_dir}", "-l", str(data / "log"), "start"],
+                pgdata=data,
+            )
+            try:
+                yield make_conninfo(host=socket_dir, dbname="postgres", user="postgres")
+            finally:
+                pg_ctl(["-w", "-m", "fast", "stop"], pgdata=data)
+
+
+@contextmanager
 def platform(root: Path, port: int, *, generator=Gemini, start_worker=True):
     assets = ROOT / "web" / "dist"
     if not (assets / "index.html").is_file():
@@ -37,9 +76,7 @@ def platform(root: Path, port: int, *, generator=Gemini, start_worker=True):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     proof = private_value(root / "site-challenge").encode()
     with ExitStack() as stack:
-        pg = pgserver.get_server(root / "pgdata")
-        stack.callback(pg.cleanup)
-        registry = Registry(pg.get_uri())
+        registry = Registry(stack.enter_context(local_postgres(root)))
         sources = {}
         for offset, (key, initial) in enumerate((("catalog", 12), ("warehouse", 7)), 1):
             db = root / (key + ".db")

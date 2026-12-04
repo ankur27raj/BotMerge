@@ -1,6 +1,27 @@
 # BotMerge
 
-BotMerge discovers customer-facing business capabilities from a website and authorized API documentation. This first executable Build checkpoint runs a synthetic e-commerce website, independent catalog and inventory API origins, a PostgreSQL tool registry, and an authenticated MCP server on loopback.
+BotMerge discovers customer-facing capabilities from a verified website and authorized API documentation. The local commerce workspace connects a React owner dashboard and an embedded chat widget to PostgreSQL, Gemini and a private MCP gateway.
+
+## Run the owner dashboard
+
+Use Python 3.12, uv and Node 22.12 or later. Supply `BOTMERGE_GEMINI_API_KEY` in the launch environment from the dedicated billing-disabled project. The local workspace uses `gemini-3.5-flash-lite` by default.
+
+~~~sh
+uv sync --frozen --python 3.12
+npm --prefix web ci
+npm --prefix web run build
+uv run --frozen python -m demo.workspace
+~~~
+
+Open [the local owner dashboard](http://127.0.0.1:8790/). On first launch the service creates a private password file at `.botmerge/owner-password`. It also accepts `BOTMERGE_OWNER_PASSWORD` at initial provisioning. Stop and restart the service with the same data directory and port to recover drafts, decisions and publications. The two synthetic API origins use the next two ports.
+
+1. Sign in, choose **New chatbot**, name it and confirm authority over the pre-registered synthetic site. Leave API sources empty for Basic mode, or choose sources to discover during onboarding.
+2. Review the domain profile and cited evidence. Publish Basic to try a website answer. Add an authorized source to an existing bot to discover additional capabilities while the previous publication serves visitors.
+3. Inspect each proposed GET, its fields, evidence and the reason for exclusions. Attest and approve a candidate, or reject it. Record an answer to a held operation’s clarification when rejecting it. Held operations stay unavailable. **Publish changes** activates the reviewed grants together.
+4. Open **Open embedded demo** to try the widget on the verified host. Each fresh owner view supplies a ten-minute, single-use invitation for an eligible demo viewer. A separate browser can redeem it without an owner login. The 20-minute widget session has chat access only. The copyable embed snippet contains the bot ID. Keep the invitation private and send it only to an admitted viewer.
+5. **Revoke access** withdraws one live capability immediately. **Unpublish** disables all live capabilities and active widget sessions. A failed discovery remains visible in the dashboard. **Retry onboarding** resumes the unfinished stage.
+
+The service binds to loopback. All business API calls use approved parameterless public GETs through MCP. Inference receives synthetic evidence and matching website vocabulary. The dashboard caps model reservations at 60 per local database per provider day and widget requests at 10 per minute across the process.
 
 ## Run the demonstration
 
@@ -17,7 +38,7 @@ Review the proposed reads and allowed fields at the prompts. Confirm the interna
 uv run --frozen python -m demo.run --simulate-owner
 ~~~
 
-The JSON report includes a cited excerpt, an abstention, operation dispositions, the negotiated MCP revision, two successive tool lists, a live warehouse count before and after a synthetic database update, and a denied invocation after revocation. The demo provisions temporary identities, database files and sockets and cleans them up on exit. Management actions are local CLI actions. The Basic excerpt retriever and default discovery baseline use lexical matching.
+The JSON report includes a cited excerpt, an abstention, operation dispositions, the negotiated MCP revision, two successive tool lists, a live warehouse count before and after a synthetic database update, and a denied invocation after revocation. The demo provisions temporary identities, database files and sockets and cleans them up on exit. This legacy demonstration performs management actions through the CLI. The Basic excerpt retriever and default discovery baseline use lexical matching.
 
 ## Optional live configuration evaluation
 
@@ -28,7 +49,7 @@ uv run --frozen python -m demo.probe
 uv run --frozen python -m demo.run --gemini
 ~~~
 
-The probe requests model metadata, one synthetic structured generation and one embedding. The live demo separately permits at most three generation attempts for one evidenced domain profile and two mapping steps. A missing setting, access failure or invalid model output stops live evaluation. The demo records per-attempt latency and provider-reported token usage. Live mapping proposes relevant operations, exposed fields and owner questions. Deterministic exclusions and the fixture owner's independent publication policy remain in force. See the [measured live checkpoint](evidence/03-build.md#live-gemini-checkpoint-on-4-december-2026). The CLI review restricts published fields to the synthetic fixture owner's exposure contract. Runtime questions and tool choices in this checkpoint are scripted.
+The probe requests model metadata, one synthetic structured generation and one embedding. The live demo separately permits at most three generation attempts for one evidenced domain profile and two mapping steps. A missing setting, access failure or invalid model output stops live evaluation. The demo records per-attempt latency and provider-reported token usage. Live mapping proposes relevant operations, exposed fields and owner questions. Deterministic exclusions and the fixture owner's independent publication policy remain in force. See the [measured live checkpoint](evidence/03-build.md#live-gemini-checkpoint-on-4-december-2026). The CLI review restricts published fields to the synthetic fixture owner's exposure contract. The CLI uses scripted runtime questions and tool choices. The dashboard widget uses the published configuration and the runtime Gemini router.
 
 ## Verification
 
@@ -38,6 +59,14 @@ uv run --frozen ruff check botmerge demo fixtures tests
 uv run --frozen ruff format --check botmerge demo fixtures tests
 uv run --frozen mypy --ignore-missing-imports --check-untyped-defs botmerge fixtures demo
 ~~~
+
+For a deterministic browser regression, build the frontend, install Chrome or Chromium, and run the following command. The test signs in, injects one mapping failure, retries via the UI, publishes, calls the gateway, revokes and unpublishes. Set `BOTMERGE_CHROME_PATH` if Chrome is in a nonstandard location. It uses local ports 18930–18932 by default, configurable with `BOTMERGE_TEST_PORT`.
+
+~~~sh
+BOTMERGE_TEST_BROWSER=1 uv run --frozen pytest -q
+~~~
+
+For an opt-in live browser check, run `node web/qa.mjs` against a running dashboard with the same local owner password supplied through `BOTMERGE_OWNER_PASSWORD`. It creates a synthetic test bot and unpublishes it at the end. A successful verification uses several real Gemini requests.
 
 Integration tests require local TCP, Unix sockets and PostgreSQL startup. Ordinary tests make zero external inference requests. Test databases use temporary directories. The locked package artifacts originate from PyPI.
 

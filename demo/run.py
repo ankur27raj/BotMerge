@@ -28,9 +28,9 @@ from fixtures.commerce.business import PUBLIC_READS, seed, serve
 
 
 @contextmanager
-def endpoint(app):
+def endpoint(app, port=0):
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+        listener.bind(("127.0.0.1", port))
         listener.listen()
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
         thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)

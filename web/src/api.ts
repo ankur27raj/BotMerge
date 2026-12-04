@@ -1,0 +1,96 @@
+export interface Site {
+  url: string;
+  sources: string[];
+}
+export interface Account {
+  owner: string;
+  sites: Site[];
+}
+export interface Summary {
+  id: string;
+  name: string;
+  stage: string;
+  published: boolean;
+  revision: number;
+}
+export interface Proposal {
+  id: string;
+  path: string;
+  source: string;
+  status: string;
+  reason: string;
+  fields: string[];
+  description: string;
+  decision: "approved" | "rejected" | null;
+  method: string;
+  evidence?: string;
+  clarification?: string | null;
+  active?: boolean;
+}
+export interface Detail extends Summary {
+  website: string;
+  sources: string[];
+  error?: string;
+  profile?: {
+    journeys: { task: string; passage: number; quote: string }[];
+    gaps: string[];
+  } | null;
+  proposals: Proposal[];
+  widget_url?: string | null;
+  embed?: string | null;
+  host_url?: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(
+  url: string,
+  body?: unknown,
+  token?: string,
+): Promise<T> {
+  const response = await fetch(url, {
+    method: body === undefined ? "GET" : "POST",
+    credentials: token ? "omit" : "same-origin",
+    cache: "no-store",
+    headers:
+      body === undefined
+        ? undefined
+        : {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+          },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = payload?.detail ?? payload?.error;
+    const message =
+      typeof detail === "string" ? detail : "Request could not be completed.";
+    throw new ApiError(response.status, message);
+  }
+  return payload as T;
+}
+
+export function textError(value: unknown): string {
+  return value instanceof Error
+    ? value.message
+    : "The request failed. Please try again.";
+}
+
+export function webLink(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+  } catch {
+    /* Keep malformed source references as text. */
+  }
+  return undefined;
+}

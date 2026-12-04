@@ -278,3 +278,63 @@ def test_global_budget_stops_before_provider(setup):
     finally:
         with workspace.connect() as db:
             db.execute("DELETE FROM bm_model_budget")
+
+
+def test_browser_acceptance(monkeypatch):
+    import os
+    import subprocess
+
+    from botmerge.chat import Route
+    from demo.run import endpoint
+    from demo.workspace import ROOT, platform
+
+    if os.getenv("BOTMERGE_TEST_BROWSER") != "1":
+        pytest.skip("Set BOTMERGE_TEST_BROWSER=1 with the UI built and Chrome installed")
+
+    class BrowserProvider(TestProvider):
+        def generate(self, stage, payload, schema):
+            if stage == "route":
+                if payload["tools"]:
+                    return Route(kind="tool", reference=payload["tools"][0]["name"])
+                return Route(kind="passage", reference="1")
+            if stage == "mapping" and "mapping" not in self.calls:
+                self.fail_next = True
+            return super().generate(stage, payload, schema)
+
+    generator = BrowserProvider()
+    password = str(uuid4())
+    port = int(os.getenv("BOTMERGE_TEST_PORT", "18930"))
+    monkeypatch.setenv("BOTMERGE_OWNER_PASSWORD", password)
+    with (
+        tempfile.TemporaryDirectory(dir="/tmp", prefix="bm-browser-") as tmp,
+        platform(Path(tmp) / "Research & Demo", port, generator=lambda: generator) as (
+            app,
+            workspace,
+        ),
+        endpoint(app, port),
+    ):
+        child_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("BOTMERGE_") or k == "BOTMERGE_CHROME_PATH"
+        }
+        child_env.update(
+            BOTMERGE_WEB_URL=f"http://127.0.0.1:{port}", BOTMERGE_OWNER_PASSWORD=password
+        )
+        subprocess.run(["node", "web/qa.mjs"], cwd=ROOT, env=child_env, check=True, timeout=120)
+        with workspace.connect() as db:
+            events = [
+                row["action"] for row in db.execute("SELECT action FROM bm_event ORDER BY revision")
+            ]
+            assert events == [
+                "create",
+                "publish",
+                "sources",
+                "failed",
+                "retry",
+                "decision",
+                "decision",
+                "publish",
+                "revoke",
+                "unpublish",
+            ]
