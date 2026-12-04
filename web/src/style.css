@@ -351,6 +351,14 @@ summary {
 .proposal > p {
   margin-top: 0.65rem;
 }
+.operation-inputs {
+  margin-top: 0.8rem;
+}
+.operation-inputs ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1.3rem;
+}
+.operation-inputs strong,
 .field-list strong {
   font-size: 0.85rem;
 }

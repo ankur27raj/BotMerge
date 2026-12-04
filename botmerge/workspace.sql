@@ -36,3 +36,15 @@ CREATE TABLE IF NOT EXISTS bm_viewer (
     tenant uuid NOT NULL, bot uuid NOT NULL, expires_at timestamptz NOT NULL,
     FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot)
 );
+CREATE TABLE IF NOT EXISTS bm_site (
+    tenant uuid NOT NULL REFERENCES bm_owner, website text NOT NULL, challenge text NOT NULL,
+    verified boolean NOT NULL DEFAULT false, PRIMARY KEY(tenant,website)
+);
+CREATE TABLE IF NOT EXISTS bm_source (
+    tenant uuid NOT NULL REFERENCES bm_owner, website text NOT NULL, name text NOT NULL,
+    origin text NOT NULL, original text NOT NULL, digest text NOT NULL,
+    spec jsonb NOT NULL, actor text NOT NULL, authorized_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(tenant,website,name)
+);
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS documents jsonb NOT NULL DEFAULT '[]';

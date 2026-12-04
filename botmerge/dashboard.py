@@ -31,7 +31,25 @@ class Login(Input):
     password: str = Field(min_length=1, max_length=256)
 
 
+class Document(Input):
+    name: str = Field(max_length=120)
+    content: str = Field(max_length=699052)
+
+
+class Website(Input):
+    website: str = Field(max_length=300)
+
+
+class SourceRegistration(Website):
+    source: str = Field(max_length=32)
+    origin: str = Field(max_length=300)
+    spec: str = Field(max_length=1048576)
+    authorized: Literal[True]
+
+
 class Create(Input):
+    description: str = Field(default="", max_length=500)
+    documents: list[Document] = Field(default_factory=list, max_length=3)
     name: str = Field(min_length=1, max_length=80)
     website: str = Field(max_length=300)
     sources: list[str] = Field(max_length=8)
@@ -83,7 +101,8 @@ class BrowserBoundary:
             ):
                 return await Response(status_code=403)(scope, receive, send)
             length = headers.get("content-length", "")
-            if not length.isdigit() or len(length) > 6 or int(length) > 8192:
+            limit = {"/v1/bots": 2300000, "/v1/sources": 2200000}.get(scope["path"], 8192)
+            if not length.isdigit() or len(length) > 7 or int(length) > limit:
                 return await Response(status_code=413)(scope, receive, send)
 
         async def bounded_send(message):
@@ -174,6 +193,8 @@ def make_dashboard(
         try:
             yield
         finally:
+            if workspace.runtime:
+                await workspace.runtime.close()
             stop.set()
             if task:
                 await task
@@ -241,7 +262,8 @@ def make_dashboard(
         return {
             "owner": user["name"],
             "sites": [
-                {"url": s.origin.url, "sources": list(s.sources)} for s in workspace.sites.values()
+                {"url": s.origin.url, "sources": list(s.sources)}
+                for s in workspace.sites_for(user["tenant"]).values()
             ],
         }
 
@@ -271,7 +293,10 @@ def make_dashboard(
                         "active": m.get("name") in active,
                         "reason": p["reason"],
                         "fields": m.get("proposed_fields", []),
-                        "description": m.get("description", ""),
+                        "description": m.get("description")
+                        or p.get("inventory", {}).get("description", ""),
+                        "inputs": p.get("inventory", {}).get("inputs", []),
+                        "auth": p.get("inventory", {}).get("auth", []),
                         "method": p["method"],
                         "evidence": evidence,
                     }
@@ -296,6 +321,20 @@ def make_dashboard(
             else None,
         }
 
+    @app.post("/v1/sites")
+    def provision(body: Website, user=require_owner):
+        return workspace.provision_site(user["tenant"], body.website)
+
+    @app.post("/v1/sites/verify")
+    def verify(body: Website, user=require_owner):
+        return workspace.verify_site(user["tenant"], body.website)
+
+    @app.post("/v1/sources")
+    def register(body: SourceRegistration, user=require_owner):
+        return workspace.register_source(
+            user["tenant"], body.website, body.source, body.origin, body.spec, user["name"]
+        )
+
     @app.post("/v1/bots", status_code=201)
     def create(body: Create, user=require_owner):
         return detail(
@@ -306,6 +345,8 @@ def make_dashboard(
                 body.sources,
                 user["name"],
                 UUID(body.request_id) if body.request_id is not None else None,
+                body.description,
+                [doc.model_dump() for doc in body.documents],
             )
         )
 
@@ -384,7 +425,13 @@ def make_dashboard(
         chat_times.append(now)
         try:
             data, revision, grant = await answer(
-                workspace, scope, body.question, mcp_url, credentials, origins
+                workspace,
+                scope,
+                body.question,
+                mcp_url,
+                credentials,
+                origins,
+                workspace.digest(token).hex(),
             )
             return PublishedAnswer(data, workspace, scope, revision, grant, token)
         except (Missing, Conflict, Denied):

@@ -1,0 +1,309 @@
+"""Inert OpenAPI import and a bounded compiler for public, parameterized GETs."""
+
+import hashlib
+import json
+import re
+from urllib.parse import quote, urlencode, urlsplit
+
+import yaml
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+from openapi_spec_validator import validate
+from openapi_spec_validator.validation.exceptions import OpenAPIValidationError
+from yaml.tokens import AliasToken, AnchorToken, TagToken
+
+from .transport import Origin, check_path
+
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
+SEGMENT = re.compile(r"[A-Za-z0-9_,.~-]{1,128}")
+PRIVATE = re.compile(
+    r"password|secret|credential|api.?key|access.?token|authorization|internal|private|redirect|callback|webhook|^url$|^host$",
+    re.IGNORECASE,
+)
+VERBS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
+
+
+def parse_spec(text):
+    if len(text.encode()) > 1024 * 1024:
+        raise ValueError("Specification exceeds 1 MiB")
+    try:
+        try:
+            spec = json.loads(text)
+        except json.JSONDecodeError:
+            if any(isinstance(t, (AliasToken, AnchorToken, TagToken)) for t in yaml.scan(text)):
+                raise ValueError("YAML aliases, anchors and tags are unsupported")
+            spec = yaml.safe_load(text)
+    except (yaml.YAMLError, RecursionError):
+        raise ValueError("Invalid or excessively nested specification") from None
+    seen = 0
+
+    def inspect(node, depth):
+        nonlocal seen
+        seen += 1
+        if seen > 90000 or depth > 48:
+            raise ValueError("Specification exceeds inspection limits")
+        if isinstance(node, dict):
+            if any(
+                key in node
+                for key in ("$dynamicRef", "$id", "$schema", "operationRef", "externalValue")
+            ):
+                raise ValueError("Only local inline references are supported")
+            if "$ref" in node and not str(node["$ref"]).startswith("#/components/"):
+                raise ValueError("Only local inline references are supported")
+            for k, v in node.items():
+                if not isinstance(k, str):
+                    raise ValueError("Expected a string key")  # noqa: TRY004 -- owner input validation
+                inspect(v, depth + 1)
+        elif isinstance(node, list):
+            for v in node:
+                inspect(v, depth + 1)
+
+    inspect(spec, 0)
+    if (
+        not isinstance(spec, dict)
+        or not re.fullmatch(r"3\.[01]\.\d+", str(spec.get("openapi")))
+        or not isinstance(spec.get("paths"), dict)
+        or len(spec["paths"]) > 256
+    ):
+        raise ValueError("Expected bounded OpenAPI 3.0 or 3.1")
+    try:
+        validate(spec)
+    except (
+        OpenAPIValidationError,
+        SchemaError,
+        ValueError,
+        LookupError,
+        TypeError,
+        RecursionError,
+    ):
+        raise ValueError("Specification failed OpenAPI validation") from None
+    return spec
+
+
+def deref(spec, obj):
+    seen: set[str] = set()
+    while isinstance(obj, dict) and "$ref" in obj:
+        ref = obj["$ref"]
+        if ref in seen or len(seen) > 12 or not ref.startswith("#/components/"):
+            raise ValueError("Unsupported reference")
+        seen.add(ref)
+        obj = spec
+        for part in ref[2:].split("/"):
+            obj = obj[part.replace("~1", "/").replace("~0", "~")]
+    if not isinstance(obj, dict):
+        raise ValueError("Expected schema object")  # noqa: TRY004 -- rejected operation
+    return obj
+
+
+def inventory(spec, path, method, manifest):
+    item = deref(spec, spec["paths"][path])
+    op = item[method.lower()]
+    params = {}
+    for raw in [*item.get("parameters", []), *op.get("parameters", [])]:
+        p = deref(spec, raw)
+        params[p["name"], p["in"]] = {
+            "name": p["name"],
+            "location": p["in"],
+            "required": bool(p.get("required")),
+        }
+    if manifest and "parameters" in manifest:
+        params = {key: p for key, p in params.items() if key[0] in manifest["parameters"]}
+    security = op.get("security", spec.get("security", []))
+    return {
+        "inputs": list(params.values()),
+        "auth": sorted({scheme for alternative in security for scheme in alternative}),
+        "description": str(op.get("summary") or op.get("description") or "")[:500],
+    }
+
+
+def scalar(spec, raw, depth=0):
+    if depth > 4:
+        raise ValueError("Nested input union")
+    raw = deref(spec, raw)
+    if "oneOf" in raw or "anyOf" in raw:
+        branches = [scalar(spec, b, depth + 1) for b in raw.get("oneOf", raw.get("anyOf", []))]
+        if not branches or not all(b.get("type") == "string" and "enum" in b for b in branches):
+            raise ValueError("Unsupported input alternatives")
+        return {"type": "string", "enum": sorted({s for b in branches for s in b["enum"]})}
+    typ = raw.get("type")
+    if typ not in ("integer", "number", "boolean", "string"):
+        raise ValueError("Unsupported input type")
+    # User-supplied regular expressions are never executed by the gateway.
+    allowed = {
+        "type",
+        "enum",
+        "minimum",
+        "maximum",
+        "minLength",
+        "maxLength",
+        "description",
+        "example",
+        "examples",
+        "title",
+        "default",
+        "format",
+        "deprecated",
+        "nullable",
+    }
+    if set(raw) - allowed:
+        raise ValueError("Unsupported input constraint")
+    return {
+        k: v
+        for k, v in raw.items()
+        if k in {"type", "enum", "minimum", "maximum", "minLength", "maxLength"}
+    }
+
+
+def response_fields(spec, schema):
+    leaves = {}
+    visited = 0
+
+    def walk(raw, path, depth):
+        nonlocal visited
+        visited += 1
+        if depth > 8 or visited > 1024:
+            return
+        node = deref(spec, raw)
+        typ = node.get("type")
+        if typ in ("number", "integer", "boolean", "string") and path:
+            leaves[path] = {"type": typ}
+        elif typ == "array" and path and "items" in node:
+            walk(node["items"], path + "[]", depth + 1)
+        elif typ == "object" or "properties" in node:
+            for k, v in node.get("properties", {}).items():
+                if IDENT.fullmatch(k) and not PRIVATE.search(k):
+                    walk(v, (path + "." if path else "") + k, depth + 1)
+
+    walk(schema, "", 0)
+    return leaves
+
+
+def compile_read(spec, origin: Origin, path, item, op, source):
+    hosts = op.get("servers", item.get("servers", spec.get("servers", [])))
+    if hosts and not any(h.get("url", "").rstrip("/") == origin.url.rstrip("/") for h in hosts):
+        raise ValueError("No declared server matches the authorized origin")
+    security = op.get("security", spec.get("security", []))
+
+    def managed_header(requirement):
+        for scheme in requirement:
+            definition = deref(
+                spec, spec.get("components", {}).get("securitySchemes", {}).get(scheme, {})
+            )
+            if (
+                definition.get("type"),
+                definition.get("in"),
+                str(definition.get("name", "")).lower(),
+            ) != ("apiKey", "header", "user-agent"):
+                return False
+        return True
+
+    if (security and not any(managed_header(entry) for entry in security)) or op.get("requestBody"):
+        raise ValueError("Requires a protected credential or body")
+    if not re.fullmatch(r"/[A-Za-z0-9_/{},.~-]*", path) or "//" in path:
+        raise ValueError("Invalid path")
+    check_path(path)
+    params = {}
+    for entry in [*item.get("parameters", []), *op.get("parameters", [])]:
+        p = deref(spec, entry)
+        name = p["name"]
+        if (
+            p.get("in") not in ("path", "query")
+            or not IDENT.fullmatch(name)
+            or PRIVATE.search(name)
+        ):
+            if p.get("required") or p.get("in") == "path":
+                raise ValueError("Unsupported required parameter")
+            continue
+        try:
+            shape = scalar(spec, p["schema"])
+        except (ValueError, KeyError):
+            if p.get("required"):
+                raise
+            continue
+        params[name] = {"in": p["in"], "schema": shape, "required": p.get("required", False)}
+    if {k for k, p in params.items() if p["in"] == "path"} != set(re.findall(r"{([^}]+)}", path)):
+        raise ValueError("Path declaration mismatch")
+    content = deref(spec, op["responses"]["200"])["content"]
+    mime = next(
+        (
+            k
+            for k in content
+            if k == "application/json" or re.fullmatch(r"application/[\w.-]+\+json", k)
+        ),
+        None,
+    )
+    if not mime:
+        raise ValueError("Unsupported response media type")
+    leaves = response_fields(spec, content[mime]["schema"])
+    if not leaves:
+        raise ValueError("No supported response fields")
+    opid = op.get("operationId") or "read_" + hashlib.sha256(path.encode()).hexdigest()[:12]
+    if not IDENT.fullmatch(opid):
+        raise ValueError("Unsupported operation ID")
+    inputs = {
+        "type": "object",
+        "properties": {k: p["schema"] for k, p in params.items()},
+        "required": [k for k, p in params.items() if p["required"]],
+        "additionalProperties": False,
+    }
+    Draft202012Validator.check_schema(inputs)
+    return {
+        "source": source,
+        "name": source + "_" + opid,
+        "path": path,
+        "method": "GET",
+        "description": str(op.get("summary") or op.get("description") or "")[:500],
+        "input_schema": inputs,
+        "parameters": params,
+        "response_fields": leaves,
+        "media_type": mime,
+        "origin": origin.url,
+        "attribution": str(spec.get("info", {}).get("title", ""))[:160],
+        "license": str(spec.get("info", {}).get("license", {}).get("name", ""))[:100],
+    }
+
+
+def build_target(config, args):
+    schema = config.get("input_schema", {"type": "object", "additionalProperties": False})
+    if not Draft202012Validator(schema).is_valid(args):
+        raise ValueError("Invalid arguments")
+    path = config["path"]
+    query = {}
+    for k, v in args.items():
+        s = str(v).lower() if isinstance(v, bool) else str(v)
+        if not SEGMENT.fullmatch(s) or s in (".", ".."):
+            raise ValueError("Unsupported parameter value")
+        if config["parameters"][k]["in"] == "path":
+            path = path.replace("{" + k + "}", quote(s, safe=""))
+        else:
+            query[k] = s
+    check_path(path)
+    if "{" in path or "}" in path or urlsplit(path).netloc:
+        raise ValueError("Incomplete path")
+    return path + ("?" + urlencode(query) if query else "")
+
+
+def project(config, payload):
+    if "response_fields" not in config:
+        if not Draft202012Validator(config["schema"]).is_valid(payload):
+            raise ValueError("Invalid response")
+        return {k: payload[k] for k in config["fields"] if k in payload}
+
+    def read(value, parts, schema):
+        if not parts:
+            if not Draft202012Validator(schema).is_valid(value):
+                raise ValueError("Invalid response field")
+            return value
+        head, *tail = parts
+        if head == "[]":
+            if not isinstance(value, list) or len(value) > 256:
+                raise ValueError("Array exceeds limit")
+            return [read(v, tail, schema) for v in value]
+        if not isinstance(value, dict) or head not in value:
+            raise ValueError("Missing approved field")
+        return read(value[head], tail, schema)
+
+    return {
+        k: read(payload, k.replace("[]", ".[]").split("."), config["response_fields"][k])
+        for k in config["fields"]
+    }

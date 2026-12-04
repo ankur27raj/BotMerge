@@ -338,3 +338,36 @@ def test_browser_acceptance(monkeypatch):
                 "revoke",
                 "unpublish",
             ]
+
+
+def test_owner_verified_site_and_original_source_are_tenant_scoped(setup, monkeypatch):
+    import hashlib
+    import json
+
+    from botmerge import workspace as module
+
+    w, _, actor, tenant, _ = setup
+    address = "https://synthetic.invalid"
+    other = uuid4()
+    challenge = w.provision_site(tenant, address)
+    monkeypatch.setattr(module, "fetch", lambda *args: b"other-challenge")
+    with pytest.raises(ValueError):
+        w.verify_site(tenant, address)
+    assert address not in w.sites_for(tenant)
+    monkeypatch.setattr(module, "fetch", lambda *args: challenge["challenge"].encode())
+    w.verify_site(tenant, address)
+    original = json.dumps(
+        {"openapi": "3.1.0", "info": {"title": "Test", "version": "1"}, "paths": {}}
+    )
+    w.register_source(tenant, address, "imported", address, original, actor)
+    with w.connect() as db:
+        row = db.execute(
+            "select original,digest from bm_source where tenant=%s and name='imported'", (tenant,)
+        ).fetchone()
+        assert (
+            row["original"] == original
+            and row["digest"] == hashlib.sha256(original.encode()).hexdigest()
+        )
+    assert address not in w.sites_for(other)
+    with pytest.raises(Conflict):
+        w.register_source(other, address, "imported", address, original, actor)

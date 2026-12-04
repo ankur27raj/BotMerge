@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 
 
 class FetchDenied(ValueError):
-    pass
+    status: int | None = None
 
 
 def check_path(path: str) -> None:
@@ -97,7 +97,13 @@ def fetch(
 
             def send() -> None:
                 conn.request(
-                    "GET", path, headers={"Accept": media_type, "Accept-Encoding": "identity"}
+                    "GET",
+                    path,
+                    headers={
+                        "Accept": media_type,
+                        "Accept-Encoding": "identity",
+                        "User-Agent": "BotMerge/0.1 (synthetic hackathon integration)",
+                    },
                 )
 
             if admit is None:
@@ -106,7 +112,9 @@ def fetch(
                 admit(send)
             with conn.getresponse() as reply:
                 if reply.status != 200 or reply.headers.get_content_type() != media_type:
-                    raise FetchDenied("Unexpected upstream status or content type")
+                    error = FetchDenied("Unexpected upstream status or content type")
+                    error.status = reply.status
+                    raise error
                 if reply.getheader("Content-Encoding", "identity") != "identity":
                     raise FetchDenied("Encoded response denied")
                 body = bytearray()

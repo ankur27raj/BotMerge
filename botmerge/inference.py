@@ -10,7 +10,7 @@ from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .discovery import Page, Proposal
+from .discovery import Page, Proposal, words
 
 PROMPTS = Path(__file__).resolve().parents[1] / "config" / "prompts"
 T = TypeVar("T", bound=BaseModel)
@@ -30,7 +30,14 @@ class Journey(Strict):
     quote: str = Field(min_length=1, max_length=500)
 
 
+class Fact(Strict):
+    topic: str = Field(min_length=1, max_length=80)
+    passage: int = Field(ge=0)
+    quote: str = Field(min_length=1, max_length=500)
+
+
 class Profile(Strict):
+    facts: list[Fact] = Field(default_factory=list, max_length=16)
     journeys: list[Journey] = Field(min_length=1, max_length=12)
     gaps: list[str] = Field(max_length=8)
 
@@ -41,6 +48,7 @@ class Mapping(Strict):
     reason: str = Field(min_length=1, max_length=500)
     journey: int = Field(ge=-1)
     fields: list[str]
+    optional_inputs: list[str] = Field(default_factory=list, max_length=8)
 
 
 class Mappings(Strict):
@@ -132,13 +140,22 @@ class Gemini:
         return value
 
 
-def understand(generator: Generator, page: Page) -> Profile:
-    profile = generator.generate("profile", {"passages": page.passages}, Profile)
-    for journey in profile.journeys:
-        if (
-            journey.passage >= len(page.passages)
-            or journey.quote not in page.passages[journey.passage]
-        ):
+def understand(generator: Generator, page: Page, description: str = "") -> Profile:
+    # Bound indexing-time inference while preserving full source-backed passages.
+    selected = []
+    size = 0
+    for passage in page.passages:
+        if size + len(passage) > 12000:
+            break
+        selected.append(passage)
+        size += len(passage)
+    payload: dict = {"passages": selected}
+    if description:
+        payload["owner_description"] = description
+    profile = generator.generate("profile", payload, Profile)
+    evidence: list[Journey | Fact] = [*profile.journeys, *profile.facts]
+    for journey in evidence:
+        if journey.passage >= len(selected) or journey.quote not in page.passages[journey.passage]:
             raise ValueError("Unverified profile citation")
     return profile
 
@@ -147,18 +164,64 @@ def map_candidates(
     generator: Generator, profile: Profile, proposals: list[Proposal], spec: dict
 ) -> list[Proposal]:
     allowed = {p.path: p for p in proposals if p.manifest or p.status == "clarify"}
+    if len(allowed) > 5:
+        # Normalize every operation; send only the closest reads to semantic review.
+        terms = words(" ".join(j.task + " " + j.quote for j in profile.journeys))
+        ranked = sorted(
+            allowed,
+            key=lambda k: len(
+                terms
+                & words(
+                    k.replace("/", " ")
+                    + " "
+                    + str((allowed[k].manifest or {}).get("description", ""))
+                )
+            ),
+            reverse=True,
+        )
+        keep = set(ranked[:5])
+        proposals = [
+            Proposal(
+                p.source,
+                p.path,
+                "excluded",
+                "Outside this profile's bounded review set",
+                method=p.method,
+            )
+            if p.path in allowed and p.path not in keep and p.status != "excluded"
+            else p
+            for p in proposals
+        ]
+        allowed = {k: p for k, p in allowed.items() if k in keep}
     if not allowed:
         return proposals
-    packets = [
-        {
+    intent = words(" ".join(j.task + " " + j.quote for j in profile.journeys))
+
+    def packet(path, proposal):
+        manifest = proposal.manifest or {}
+        fields = manifest.get("response_fields") or manifest.get("schema", {}).get("properties", {})
+        # Select by domain relevance first, then preserve simple top-level identifiers.
+        ranked = sorted(
+            fields,
+            key=lambda key: (
+                -len(words(key.replace("_", " ")) & intent),
+                key.count("."),
+                len(key),
+                key,
+            ),
+        )
+        params = manifest.get("parameters", {})
+        return {
             "path": path,
             "summary": spec["paths"][path]["get"].get("summary"),
-            "description": spec["paths"][path]["get"].get("description"),
-            "response_fields": list(p.manifest["schema"]["properties"]) if p.manifest else [],
-            "needs_owner_evidence": p.status == "clarify",
+            "description": str(spec["paths"][path]["get"].get("description") or "")[:560],
+            "required_inputs": [k for k, v in params.items() if v["required"]],
+            "optional_inputs": [k for k, v in params.items() if not v["required"]][:32],
+            "response_fields": ranked[:24],
+            "needs_owner_evidence": proposal.status == "clarify",
         }
-        for path, p in allowed.items()
-    ]
+
+    packets = [packet(path, p) for path, p in allowed.items()]
     selection = generator.generate(
         "mapping", {"journeys": profile.model_dump()["journeys"], "operations": packets}, Mappings
     )
@@ -181,9 +244,22 @@ def map_candidates(
                 not p.manifest
                 or not 0 <= m.journey < len(profile.journeys)
                 or not m.fields
-                or not set(m.fields) <= p.manifest["schema"]["properties"].keys()
+                or not set(m.fields)
+                <= (p.manifest.get("response_fields") or p.manifest["schema"]["properties"]).keys()
             ):
                 raise ValueError("Unsupported field or evidence reference")
             manifest = {**p.manifest, "proposed_fields": m.fields, "journey": m.journey}
+            if "parameters" in manifest:
+                params = manifest["parameters"]
+                if not set(m.optional_inputs) <= params.keys():
+                    raise ValueError("Unknown optional input")
+                manifest["parameters"] = {
+                    k: v for k, v in params.items() if v["required"] or k in m.optional_inputs
+                }
+                manifest["input_schema"] = {
+                    **manifest["input_schema"],
+                    "properties": {k: v["schema"] for k, v in manifest["parameters"].items()},
+                }
+
         result.append(Proposal(p.source, p.path, m.status, m.reason, manifest))
     return result

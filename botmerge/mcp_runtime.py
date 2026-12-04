@@ -4,7 +4,6 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 
-from jsonschema import Draft202012Validator
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -13,6 +12,7 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.routing import Route
 
+from .contracts import build_target, project
 from .policy import Denied, Registry, Scope
 from .transport import Origin, fetch
 
@@ -38,7 +38,10 @@ def app_for(
             types.Tool(
                 name=name,
                 description=config["description"],
-                inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+                inputSchema=config.get(
+                    "input_schema",
+                    {"type": "object", "properties": {}, "additionalProperties": False},
+                ),
             )
             for name, (_, config) in entries.items()
         ]
@@ -49,19 +52,22 @@ def app_for(
 
         def execute():
             entry = registry.active(scope).get(name)
-            if not entry or arguments:
+            if not entry:
                 raise Denied()
             grant, cfg = entry
+            if cfg.get("method", "GET") != "GET":
+                raise Denied()
+            origin = origins[scope, cfg["source"]]
+            if cfg.get("origin", origin.url) != origin.url:
+                raise Denied()
             data = fetch(
-                origins[scope, cfg["source"]],
-                cfg["path"],
-                "application/json",
+                origin,
+                build_target(cfg, arguments),
+                cfg.get("media_type", "application/json"),
                 admit=lambda send: registry.admit(scope, grant, send),
             )
             payload = json.loads(data)
-            if not Draft202012Validator(cfg["schema"]).is_valid(payload):
-                raise Denied()
-            filtered = {key: payload[key] for key in cfg["fields"] if key in payload}
+            filtered = project(cfg, payload)
             return {"data": filtered, "grant": str(grant)}
 
         try:

@@ -36,12 +36,16 @@ def choose(workspace, scope, page, tools, question):
         )
 
 
-async def answer(workspace, scope, question, mcp_url, credentials, origins):
+async def answer(workspace, scope, question, mcp_url, credentials, origins, viewer):
     import asyncio
 
     publication = workspace.publication(scope)
     page = Page(**publication["snapshot"]["page"])
-    site = workspace.sites[publication["website"]]
+    if workspace.runtime:
+        return await workspace.runtime.answer(
+            workspace, scope, page, publication, question, mcp_url, credentials, origins, viewer
+        )
+    site = workspace.sites_for(scope.tenant)[publication["website"]]
     auth = "Bearer " + secrets.token_urlsafe(32)
     for source, config in site.sources.items():
         origins[scope, source] = config.origin
@@ -81,7 +85,9 @@ async def answer(workspace, scope, question, mcp_url, credentials, origins):
             }:
                 result = {
                     "answer": page.passages[int(route.reference)],
-                    "citations": [page.url],
+                    "citations": [
+                        page.citations[int(route.reference)] if page.citations else page.url
+                    ],
                     "kind": "static",
                 }
     finally:

@@ -1,0 +1,225 @@
+"""Use a published bot's native ADK/MCP toolset without exposing result values to ADK."""
+
+import asyncio
+import hashlib
+import re
+import secrets
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+from google.adk.sessions import DatabaseSessionService
+from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+from psycopg.conninfo import conninfo_to_dict
+from sqlalchemy import URL
+
+from .discovery import words
+from .inference import PROMPTS
+from .knowledge import relevant
+from .policy import Denied
+
+_TERM = re.compile(r"(?<![\w.-])-?\d{1,5}(?:\.\d{1,6})?(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*")
+
+
+def permitted_terms(question, vocabulary, entries):
+    choices = {
+        str(value).casefold(): str(value)
+        for _, cfg in entries.values()
+        for parameter in cfg.get("parameters", {}).values()
+        for value in parameter["schema"].get("enum", [])
+    }
+    terms = []
+    supplied = set()
+    for match in _TERM.finditer(question):
+        token = match.group()
+        value = choices.get(token.casefold())
+        if value is None and (token[0].isdigit() or token.startswith("-")):
+            value = token
+        if value is not None:
+            supplied.add(value)
+            terms.append(value)
+        elif token.casefold() in vocabulary:
+            terms.append(token.casefold())
+    return terms, supplied
+
+
+class Runtime:
+    def __init__(self, dsn):
+        self.bots = {}
+        self.lock = asyncio.Lock()
+        self.inflight = set()
+        db = {k: str(v) for k, v in conninfo_to_dict(dsn).items() if v is not None}
+        url = URL.create(
+            "postgresql+psycopg",
+            username=db.get("user"),
+            password=db.get("password"),
+            database=db.get("dbname", "postgres"),
+            query={k: v for k, v in db.items() if k in ("host", "port", "sslmode")},
+        )
+        self.sessions = DatabaseSessionService(db_url=url.render_as_string(hide_password=False))
+
+    @asynccontextmanager
+    async def turn(self, viewer):
+        if viewer in self.inflight:
+            raise Denied("A turn is already in progress")
+        self.inflight.add(viewer)
+        try:
+            yield
+        finally:
+            self.inflight.discard(viewer)
+
+    async def close(self):
+        for _, toolset, token, credentials in self.bots.values():
+            credentials.pop(token, None)
+            await toolset.close()
+        self.bots.clear()
+        await self.sessions.close()
+
+    async def tools(self, workspace, scope, revision, entries, url, credentials, origins):
+        key = (revision, tuple((name, str(grant)) for name, (grant, _) in entries.items()))
+        previous = self.bots.get(scope)
+        if previous and previous[0] == key:
+            return previous[1]
+        if previous:
+            credentials.pop(previous[2], None)
+            await previous[1].close()
+        auth = "Bearer " + secrets.token_urlsafe(32)
+        for _, cfg in entries.values():
+            if "origin" in cfg:
+                origins[scope, cfg["source"]] = workspace.public_origin(cfg["origin"])
+            else:
+                site = workspace.sites[workspace.publication(scope)["website"]]
+                origins[scope, cfg["source"]] = site.sources[cfg["source"]].origin
+        toolset = McpToolset(
+            connection_params=StreamableHTTPConnectionParams(url=url),
+            header_provider=lambda context: {"Authorization": auth},
+            tool_list_cache_ttl_seconds=300,
+        )
+        credentials[auth] = scope
+        self.bots[scope] = (key, toolset, auth, credentials)
+        return toolset
+
+    async def answer(
+        self, workspace, scope, page, publication, question, url, credentials, origins, viewer
+    ):
+        revision = publication["revision"]
+        entries = workspace.registry.active(scope)
+        selected = relevant(page, question)
+        vocabulary = set(page.index or {}) or words(" ".join(page.passages))
+        vocabulary |= words(
+            " ".join(
+                cfg["description"] + " " + " ".join(cfg.get("parameters", {}))
+                for _, cfg in entries.values()
+            )
+        )
+        keywords = sorted(words(question) & vocabulary)
+        result = {
+            "kind": "abstain",
+            "answer": "The published sources do not establish an answer.",
+            "citations": [],
+        }
+        if question.strip().casefold() in {"hi", "hello", "hey"}:
+            return (
+                {
+                    "kind": "direct",
+                    "answer": "Hello! What would you like to know about this business?",
+                    "citations": [],
+                },
+                revision,
+                None,
+            )
+        if not keywords:
+            return result, revision, None
+        # Only source vocabulary, bounded numerical inputs and exact declared enum choices leave the host.
+        terms, supplied = permitted_terms(question, vocabulary, entries)
+        packet = {
+            "terms_in_order": terms,
+            "business_tasks": [
+                j["task"] for j in publication["snapshot"]["profile"]["journeys"][:4]
+            ],
+            "evidence": [{"id": i, "text": page.passages[i]} for i in selected],
+        }
+        grant = None
+        used: set[str] = set()
+        citations = []
+        answers = []
+
+        def cite(passage: int) -> dict:
+            """Use a relevant source passage in the answer. Supply its numbered evidence ID."""
+            if passage not in selected:
+                raise Denied("Unknown evidence")
+            citations.append(page.citations[passage] if page.citations else page.url)
+            answers.append(page.passages[passage])
+            return {"completed": True}
+
+        def clarify(parameter: str) -> dict:
+            """Ask the visitor for a missing required API argument, using its documented name."""
+            if not any(
+                parameter in cfg.get("input_schema", {}).get("required", [])
+                for _, cfg in entries.values()
+            ):
+                raise Denied("Unknown parameter")
+            result.update(kind="clarify", answer=f"Which {parameter} should I use?")
+            return {"completed": True}
+
+        def before(tool, args, tool_context):
+            category = "live" if tool.name in entries else "local"
+            if category in used or len(used) >= 2:
+                raise Denied("Turn limit reached")
+            used.add(category)
+            if category == "live" and any(
+                str(v) not in supplied and str(v).lower() not in keywords for v in args.values()
+            ):
+                raise Denied("Argument was not supplied by the visitor")
+
+        def after(tool, args, tool_context, tool_response):
+            nonlocal grant
+            tool_context.actions.skip_summarization = True
+            if tool.name in entries:
+                if tool_response.get("isError") or not tool_response.get("structuredContent"):
+                    raise Denied("Read unavailable")
+                data = tool_response["structuredContent"]
+                grant = UUID(data["grant"])
+                if grant != entries[tool.name][0]:
+                    raise Denied("Grant changed")
+                citations.append(tool.name)
+                cfg = entries[tool.name][1]
+                if cfg.get("attribution"):
+                    citations.append(
+                        " · ".join(filter(None, [cfg["attribution"], cfg.get("license")]))
+                    )
+                    citations.append(cfg["origin"])
+                answers.append(
+                    " · ".join(
+                        f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in data["data"].items()
+                    )
+                )
+            return {"completed": True}
+
+        async with self.lock:
+            toolset = await self.tools(
+                workspace, scope, revision, entries, url, credentials, origins
+            )
+        generation = hashlib.sha256(
+            repr([(name, str(g)) for name, (g, _) in entries.items()]).encode()
+        ).hexdigest()[:16]
+        conversation = (
+            self.sessions,
+            f"{scope.tenant}_{scope.bot}",
+            f"{viewer}_{revision}_{generation}",
+        )
+        async with self.turn(viewer):
+            with workspace.inference(scope) as generator:
+                await generator.run(
+                    "chat",
+                    packet,
+                    (PROMPTS / "chat.txt").read_text(),
+                    tools=[toolset, cite, clarify],
+                    conversation=conversation,
+                    before_tool=before,
+                    after_tool=after,
+                )
+        if answers:
+            result.update(
+                kind="live" if grant else "static", answer=" ".join(answers), citations=citations
+            )
+        return result, revision, grant

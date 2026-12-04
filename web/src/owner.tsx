@@ -17,6 +17,9 @@ import {
 } from "./api";
 import { Alert, Brand, Status } from "./common";
 
+import { Connections } from "./connections";
+import { readDocuments } from "./documents";
+
 function Login({ signedIn }: { signedIn: (a: Account) => void }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,6 +85,8 @@ function Setup({
   back: () => void;
 }) {
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [requestId] = useState(() => crypto.randomUUID());
   const [website, setWebsite] = useState(account.sites[0]?.url || "");
   const [sources, setSources] = useState<string[]>([]);
@@ -97,6 +102,8 @@ function Setup({
       const result = await api<{ id: string }>("/v1/bots", {
         name: name.trim(),
         request_id: requestId,
+        description: description.trim(),
+        documents: await readDocuments(files),
         website,
         sources,
         authorized,
@@ -127,6 +134,29 @@ function Setup({
           />
         </label>
         <label>
+          Business description (optional)
+          <textarea
+            rows={3}
+            maxLength={500}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+        <label>
+          Supporting documents (optional)
+          <input
+            type="file"
+            multiple
+            accept=".pdf,.docx,.txt"
+            aria-describedby="document-help"
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+          />
+        </label>
+        <p className="help" id="document-help">
+          Use up to three synthetic PDF, DOCX or TXT files, each 512 KiB or
+          smaller.
+        </p>
+        <label>
           Website
           <select
             value={website}
@@ -142,6 +172,12 @@ function Setup({
             ))}
           </select>
         </label>
+        {account.sites.length === 0 && (
+          <p className="help">
+            Verify a website in <a href="#connections">Sites and sources</a>{" "}
+            before starting onboarding.
+          </p>
+        )}
         <fieldset>
           <legend>API sources</legend>
           <p className="help">
@@ -233,6 +269,27 @@ function ProposalCard({
         {p.method} {p.path}
       </code>
       <p>{p.reason}</p>
+      {p.inputs && p.inputs.length > 0 && (
+        <div className="operation-inputs">
+          <strong>Request parameters</strong>
+          <ul>
+            {p.inputs.map((input) => (
+              <li key={input.location + ":" + input.name}>
+                <code>{input.name}</code> · {input.location} ·{" "}
+                {input.required ? "required" : "optional"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {p.auth && p.auth.length > 0 && (
+        <p className="field-list">
+          <strong>Documented authentication</strong>
+          {p.auth.map((scheme) => (
+            <code key={scheme}>{scheme}</code>
+          ))}
+        </p>
+      )}
       {p.fields?.length > 0 && (
         <p className="field-list">
           <strong>Response fields</strong>{" "}
@@ -268,7 +325,9 @@ function ProposalCard({
             checked={attest}
             onChange={(e) => setAttest(e.target.checked)}
           />
-          I approve this public, read-only operation and the listed fields.
+          I have business authority for this API origin. I confirm this
+          read-only operation and every listed response field can be exposed to
+          the public.
         </label>
       )}
       {p.active && (
@@ -684,6 +743,12 @@ export function Dashboard() {
             back={() => navigate("list")}
             created={(id) => navigate(id)}
           />
+        ) : view === "connections" ? (
+          <Connections
+            account={account}
+            back={() => navigate("list")}
+            refresh={loadAccount}
+          />
         ) : view === "list" ? (
           <>
             <div className="page-head">
@@ -691,7 +756,15 @@ export function Dashboard() {
                 <p className="eyebrow">Workspace</p>
                 <h1>Your chatbots</h1>
               </div>
-              <button onClick={() => navigate("new")}>New chatbot</button>
+              <div className="actions">
+                <button
+                  className="secondary"
+                  onClick={() => navigate("connections")}
+                >
+                  Sites and sources
+                </button>
+                <button onClick={() => navigate("new")}>New chatbot</button>
+              </div>
             </div>
             {bots.length === 0 ? (
               <section className="panel empty">

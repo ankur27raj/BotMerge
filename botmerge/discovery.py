@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 from jsonschema import Draft202012Validator
 from openapi_spec_validator import validate
 
+from .contracts import compile_read, deref
 from .policy import Registry, Scope
 from .transport import Origin, check_path, fetch
 
@@ -47,6 +48,8 @@ class Page:
     passages: tuple[str, ...]
     url: str
     digest: str
+    citations: tuple[str, ...] = ()
+    index: dict[str, list[int]] | None = None
 
     def answer(self, question: str) -> dict:
         query = words(question)
@@ -85,12 +88,19 @@ class Proposal:
 
 
 def discover(
-    page: Page, source: str, spec: dict, *, semantic_review: bool = False
+    page: Page,
+    source: str,
+    spec: dict,
+    *,
+    semantic_review: bool = False,
+    registered_origin: Origin | None = None,
 ) -> list[Proposal]:
     """Deterministic baseline. A proposal is evidence for owner review only."""
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", source):
         raise ValueError("Invalid source name")
-    if spec.get("openapi") != "3.1.0" or not isinstance(spec.get("paths"), dict):
+    if (registered_origin is None and spec.get("openapi") != "3.1.0") or not isinstance(
+        spec.get("paths"), dict
+    ):
         raise ValueError("This milestone supports OpenAPI 3.1.0 JSON")
 
     def inspect(value: object, depth: int = 0) -> None:
@@ -108,11 +118,14 @@ def discover(
             for child in value:
                 inspect(child, depth + 1)
 
-    inspect(spec)
+    if registered_origin is None:
+        inspect(spec)
     validate(spec)
     domain = words(" ".join(page.passages))
     result = []
     for path, item in spec["paths"].items():
+        if registered_origin:
+            item = deref(spec, item)
         for method, op in item.items():
             if method not in {"get", "post", "put", "patch", "delete", "options", "head", "trace"}:
                 continue
@@ -129,6 +142,33 @@ def discover(
             if re.search(r"\b(cancel|reserve|reset|export|delete|admin|hold|increments?)\b", text):
                 result.append(
                     excluded("Documented operation indicates restricted or changing behavior")
+                )
+                continue
+            if registered_origin is not None:
+                try:
+                    manifest = compile_read(spec, registered_origin, path, item, op, source)
+                except (KeyError, TypeError, ValueError, StopIteration):
+                    result.append(excluded("Unsupported request or response contract"))
+                    continue
+                if not description and not summary:
+                    result.append(
+                        Proposal(
+                            source, path, "clarify", "Which customer task does this read support?"
+                        )
+                    )
+                    continue
+                manifest.update(
+                    profile_hash=page.digest,
+                    spec_hash=hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest(),
+                )
+                result.append(
+                    Proposal(
+                        source,
+                        path,
+                        "candidate",
+                        "Documented read for semantic and owner review",
+                        manifest,
+                    )
                 )
                 continue
             if (
@@ -226,7 +266,8 @@ def approved_config(
     ):
         raise ValueError("An owner-approved public read is required")
     manifest = proposal.manifest
-    proposed = set(manifest.get("proposed_fields", manifest["schema"]["properties"]))
-    if not fields or not set(fields) <= proposed & manifest["schema"]["properties"].keys():
+    available = manifest.get("response_fields") or manifest["schema"]["properties"]
+    proposed = set(manifest.get("proposed_fields", available))
+    if not fields or not set(fields) <= proposed & available.keys():
         raise ValueError("Explicit field selection is required")
     return {**manifest, "fields": sorted(set(fields))}

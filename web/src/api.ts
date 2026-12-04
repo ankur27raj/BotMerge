@@ -20,6 +20,8 @@ export interface Proposal {
   status: string;
   reason: string;
   fields: string[];
+  inputs?: { name: string; location: string; required: boolean }[];
+  auth?: string[];
   description: string;
   decision: "approved" | "rejected" | null;
   method: string;
@@ -72,7 +74,18 @@ export async function api<T>(
   if (!response.ok) {
     const detail = payload?.detail ?? payload?.error;
     const message =
-      typeof detail === "string" ? detail : "Request could not be completed.";
+      typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail
+              .map((issue) =>
+                [issue?.loc?.slice(1).join("."), issue?.msg]
+                  .filter(Boolean)
+                  .join(" — "),
+              )
+              .filter(Boolean)
+              .join(". ") || "Invalid form submission."
+          : "Request could not be completed.";
     throw new ApiError(response.status, message);
   }
   return payload as T;

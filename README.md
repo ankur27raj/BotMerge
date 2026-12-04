@@ -1,6 +1,6 @@
 # BotMerge
 
-BotMerge discovers customer-facing capabilities from a verified website and authorized API documentation. The local commerce workspace connects a React owner dashboard and an embedded chat widget to PostgreSQL, Gemini and a private MCP gateway.
+BotMerge discovers customer-facing capabilities from a verified website and authorized API documentation. The local workspace connects a React owner dashboard and an embedded chat widget to PostgreSQL, Gemini and a private MCP gateway.
 
 ## Run the owner dashboard
 
@@ -21,11 +21,13 @@ Open [the local owner dashboard](http://127.0.0.1:8790/). On first launch the se
 4. Open **Open embedded demo** to try the widget on the verified host. Each fresh owner view supplies a ten-minute, single-use invitation for an eligible demo viewer. A separate browser can redeem it without an owner login. The 20-minute widget session has chat access only. The copyable embed snippet contains the bot ID. Keep the invitation private and send it only to an admitted viewer.
 5. **Revoke access** withdraws one live capability immediately. **Unpublish** disables all live capabilities and active widget sessions. A failed discovery remains visible in the dashboard. **Retry onboarding** resumes the unfinished stage.
 
-The service binds to loopback. All business API calls use approved parameterless public GETs through MCP. Inference receives synthetic evidence and matching website vocabulary. The dashboard caps model reservations at 60 per local database per provider day and widget requests at 10 per minute across the process.
+The service binds to loopback. All business API calls use approved GETs through MCP. **Connections** accepts an HTTPS site, a one-time website control challenge and original OpenAPI 3.0/3.1 JSON or YAML (up to 1 MiB). Register an exact API origin and attest separately to the right to integrate it. Use **New chatbot** to select registered sources, add a description and upload up to three synthetic TXT, PDF or DOCX files (512 KiB each). Sign-in and a fresh site proof are required for owner onboarding. The gateway admits public reads with supported scalar path/query parameters, bounded JSON responses and reviewed output fields. It supplies its own identification header. Operations requiring protected credentials or request bodies stay unavailable. The compatibility CLI still supports the original parameterless fixtures.
+
+Runtime reuses the published profile, lexical index and current tools across admitted sessions. Each turn supplies selected source passages and bounded, permitted terms to Gemini. The dashboard caps model reservations at 60 per local database per provider day and widget requests at 10 per minute across the process.
 
 ## Run the demonstration
 
-Use Python 3.12 and uv. The development dependency pgserver supplies PostgreSQL binaries for the temporary demo and tests. Run these commands as an ordinary local user. A tested setup is macOS on Apple Silicon. The package environment occupied approximately 201 MB on that machine.
+Use Python 3.12 and uv. The development dependency pgserver supplies PostgreSQL binaries for the temporary demo and tests. Run these commands as an ordinary local user. A tested setup is macOS on Apple Silicon.
 
 ~~~sh
 uv sync --frozen --python 3.12
@@ -50,6 +52,14 @@ uv run --frozen python -m demo.run --gemini
 ~~~
 
 The probe requests model metadata, one synthetic structured generation and one embedding. The live demo separately permits at most three generation attempts for one evidenced domain profile and two mapping steps. A missing setting, access failure or invalid model output stops live evaluation. The demo records per-attempt latency and provider-reported token usage. Live mapping proposes relevant operations, exposed fields and owner questions. Deterministic exclusions and the fixture owner's independent publication policy remain in force. See the [measured live checkpoint](evidence/03-build.md#live-gemini-checkpoint-on-4-december-2026). The CLI review restricts published fields to the synthetic fixture owner's exposure contract. The CLI uses scripted runtime questions and tool choices. The dashboard widget uses the published configuration and the runtime Gemini router.
+
+## Independent public API evaluation
+
+Use the unchanged [Open-Meteo forecast specification](https://github.com/open-meteo/open-meteo/blob/main/openapi/forecast.yml) and [US National Weather Service specification](https://api.weather.gov/openapi.json). The evaluator registers both originals on the running local dashboard and exercises its authenticated owner decision endpoints with labeled synthetic choices. The browser flow supports human review of each proposal. Supply the local owner password through the process environment and pass the downloaded paths. The evaluation compares returned grid coordinates and office names against four labels. Use the printed bot ID with `--resume` after a transient failure and `--case forecast-1`, for example, to repeat a single turn.
+
+~~~sh
+uv run --frozen python -m demo.public_check forecast.yml openapi.json
+~~~
 
 ## Verification
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -19,7 +20,8 @@ from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .discovery import Page, Proposal, approved_config, discover, read_verified_fixture
+from .contracts import VERBS, inventory, parse_spec
+from .discovery import Page, Proposal, approved_config, discover
 from .inference import Generator, Profile, map_candidates, understand
 from .policy import Denied, Registry, Scope
 from .transport import Origin, fetch
@@ -37,7 +39,8 @@ class Missing(LookupError):
 class Source:
     origin: Origin
     spec_path: str
-    public_reads: dict[str, set[str]]
+    public_reads: dict[str, set[str]] | None
+    spec: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,10 @@ class Workspace:
     def __init__(
         self, registry: Registry, sites: dict[str, Site], generator: Callable[[], Generator]
     ):
+        from .orchestration import AdkGeneration
+        from .runtime import Runtime
+
+        self.runtime = Runtime(registry.dsn) if generator is AdkGeneration else None
         self.invite_key = secrets.token_bytes(32)
         self.registry = registry
         self.sites = sites
@@ -118,6 +125,95 @@ class Workspace:
             (scope.tenant, scope.bot, revision, actor, action, Jsonb(detail)),
         )
 
+    def public_origin(self, address: str) -> Origin:
+        # Only the operator-provisioned fixture addresses have a loopback exception.
+        for existing in self.sites.values():
+            for origin in [existing.origin, *(s.origin for s in existing.sources.values())]:
+                if origin.url == address:
+                    return origin
+        return Origin(address)
+
+    def provision_site(self, tenant, website):
+        origin = self.public_origin(website)
+        if origin.url.rstrip("/") != website:
+            raise ValueError("Enter the exact origin without a trailing slash")
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO bm_site(tenant,website,challenge) VALUES (%s,%s,%s)
+                ON CONFLICT DO NOTHING""",
+                (tenant, website, secrets.token_urlsafe(32)),
+            )
+            row = db.execute(
+                "SELECT challenge FROM bm_site WHERE tenant=%s AND website=%s", (tenant, website)
+            ).fetchone()
+        return {"path": "/.well-known/botmerge", "challenge": row["challenge"]}
+
+    def verify_site(self, tenant, website):
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT challenge FROM bm_site WHERE tenant=%s AND website=%s", (tenant, website)
+            ).fetchone()
+            if (
+                not row
+                or fetch(self.public_origin(website), "/.well-known/botmerge", "text/plain").strip()
+                != row["challenge"].encode()
+            ):
+                raise ValueError("Website verification failed")
+            db.execute(
+                "UPDATE bm_site SET verified=true WHERE tenant=%s AND website=%s", (tenant, website)
+            )
+        return {"verified": True}
+
+    def sites_for(self, tenant):
+        sites = {
+            url: Site(site.origin, site.challenge, dict(site.sources))
+            for url, site in self.sites.items()
+        }
+        with self.connect() as db:
+            for row in db.execute(
+                "SELECT website,challenge FROM bm_site WHERE tenant=%s AND verified", (tenant,)
+            ):
+                url = row["website"]
+                if url not in sites:
+                    sites[url] = Site(self.public_origin(url), row["challenge"].encode(), {})
+            for row in db.execute(
+                "SELECT website,name,origin,spec FROM bm_source WHERE tenant=%s", (tenant,)
+            ):
+                site = sites.get(row["website"])
+                if site:
+                    site.sources[row["name"]] = Source(
+                        self.public_origin(row["origin"]), "", None, row["spec"]
+                    )
+        return sites
+
+    def register_source(self, tenant, website, name, address, original, actor):
+        site = self.sites_for(tenant).get(website)
+        if not site or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name) or name in site.sources:
+            raise Conflict("Choose a verified site and a new source identifier")
+        origin = self.public_origin(address)
+        spec = parse_spec(original)
+        with self.connect() as db:
+            row = db.execute(
+                """INSERT INTO bm_source(tenant,website,name,origin,original,digest,spec,actor)
+              VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING name""",
+                (
+                    tenant,
+                    website,
+                    name,
+                    origin.url,
+                    original,
+                    hashlib.sha256(original.encode()).hexdigest(),
+                    Jsonb(spec),
+                    actor,
+                ),
+            ).fetchone()
+            if not row:
+                raise Conflict("Source identifier already registered")
+        return {
+            "source": name,
+            "operations": sum(len(set(v) & VERBS) for v in spec["paths"].values()),
+        }
+
     def create(
         self,
         tenant: UUID,
@@ -126,8 +222,10 @@ class Workspace:
         sources: list[str],
         actor: str,
         request_id: UUID | None = None,
+        description: str = "",
+        documents: list | None = None,
     ) -> Scope:
-        site = self.sites.get(website)
+        site = self.sites_for(tenant).get(website)
         if (
             not name.strip()
             or not site
@@ -135,6 +233,12 @@ class Workspace:
             or not set(sources) <= site.sources.keys()
         ):
             raise ValueError("Choose a verified site and registered sources")
+        from .knowledge import validate_documents
+
+        docs = validate_documents(documents or [])
+        creation = {"website": website, "authorized_sources": sources}
+        if description or docs:
+            creation.update(description=description, document_hashes=[d["digest"] for d in docs])
         scope = Scope(tenant, uuid4())
         with self.connect() as db:
             db.execute("SELECT tenant FROM bm_owner WHERE tenant=%s FOR UPDATE", (tenant,))
@@ -147,7 +251,7 @@ class Workspace:
                 if existing:
                     if (existing["name"], existing["detail"]) != (
                         name.strip(),
-                        {"website": website, "authorized_sources": sources},
+                        creation,
                     ):
                         raise Conflict("Creation request already used for different inputs")
                     return Scope(tenant, existing["bot"])
@@ -160,13 +264,20 @@ class Workspace:
                 raise Conflict("Workspace limit reached")
             db.execute("INSERT INTO bm_scope VALUES (%s,%s)", (tenant, scope.bot))
             db.execute(
-                """INSERT INTO bm_workspace(tenant,bot,name,website,sources,stage,request_id)
-                VALUES (%s,%s,%s,%s,%s,'queued',%s)""",
-                (tenant, scope.bot, name.strip(), website, Jsonb(sources), request_id),
+                """INSERT INTO bm_workspace(tenant,bot,name,website,sources,stage,request_id,description,documents)
+                VALUES (%s,%s,%s,%s,%s,'queued',%s,%s,%s)""",
+                (
+                    tenant,
+                    scope.bot,
+                    name.strip(),
+                    website,
+                    Jsonb(sources),
+                    request_id,
+                    description,
+                    Jsonb(docs),
+                ),
             )
-            self.event(
-                db, scope, 1, actor, "create", {"website": website, "authorized_sources": sources}
-            )
+            self.event(db, scope, 1, actor, "create", creation)
         return scope
 
     def get(self, scope: Scope):
@@ -251,20 +362,33 @@ class Workspace:
         return False
 
     def _step(self, scope, row):
-        site = self.sites[row["website"]]
+        site = self.sites_for(scope.tenant)[row["website"]]
         page, profile, mapped = row["page"], row["profile"], row["mapped"]
         if page is None:
-            page = asdict(read_verified_fixture(site.origin, site.challenge))
+            from .knowledge import ingest
+
+            page = asdict(ingest(site.origin, site.challenge, row["documents"]))
         elif profile is None:
             with self.inference(scope) as generator:
-                profile = understand(generator, Page(**page)).model_dump()
+                profile = understand(generator, Page(**page), row["description"]).model_dump()
+            from .knowledge import index_passages
+
+            page["index"] = index_passages(page["passages"], profile.get("facts", []))
         else:
             pending = [s for s in row["sources"] if s not in mapped]
             if pending:
                 name = pending[0]
                 source = site.sources[name]
-                spec = json.loads(fetch(source.origin, source.spec_path, "application/json"))
-                options = discover(Page(**page), name, spec, semantic_review=True)
+                spec = source.spec or json.loads(
+                    fetch(source.origin, source.spec_path, "application/json")
+                )
+                options = discover(
+                    Page(**page),
+                    name,
+                    spec,
+                    semantic_review=True,
+                    registered_origin=source.origin if source.spec else None,
+                )
                 with self.inference(scope) as generator:
                     options = map_candidates(
                         generator, Profile.model_validate(profile), options, spec
@@ -272,10 +396,14 @@ class Workspace:
                 mapped[name] = []
                 for i, proposal in enumerate(options):
                     m = proposal.manifest
-                    if m and (
-                        not m.get("proposed_fields")
-                        or not set(m["proposed_fields"])
-                        <= source.public_reads.get(proposal.path, set())
+                    if (
+                        m
+                        and source.public_reads is not None
+                        and (
+                            not m.get("proposed_fields")
+                            or not set(m["proposed_fields"])
+                            <= source.public_reads.get(proposal.path, set())
+                        )
                     ):
                         proposal = Proposal(
                             name,
@@ -283,7 +411,16 @@ class Workspace:
                             "excluded",
                             "Outside the registered public-read policy",
                         )
-                    mapped[name].append({**asdict(proposal), "id": f"{name}.{i}", "decision": None})
+                    mapped[name].append(
+                        {
+                            **asdict(proposal),
+                            "id": f"{name}.{i}",
+                            "decision": None,
+                            "inventory": inventory(
+                                spec, proposal.path, proposal.method, proposal.manifest
+                            ),
+                        }
+                    )
         stage = (
             "understanding"
             if profile is None
@@ -392,11 +529,17 @@ class Workspace:
                         }
                     )
                     fields = p["manifest"]["proposed_fields"]
-                    if not set(fields) <= self.sites[row["website"]].sources[
-                        p["source"]
-                    ].public_reads.get(p["path"], set()):
+                    policy = (
+                        self.sites_for(scope.tenant)[row["website"]]
+                        .sources[p["source"]]
+                        .public_reads
+                    )
+                    if policy is not None and not set(fields) <= policy.get(p["path"], set()):
                         raise Conflict("Source policy changed; review required")
                     config = approved_config(proposal, fields, True)
+                    config["origin"] = (
+                        self.sites_for(scope.tenant)[row["website"]].sources[p["source"]].origin.url
+                    )
                     self.registry.publish_in_transaction(db, scope, config["name"], config)
                 published, stage = revision + 1, "published"
                 db.execute(
@@ -429,7 +572,7 @@ class Workspace:
                     stage not in {"review", "published"}
                     or not attest
                     or source in sources
-                    or source not in self.sites[row["website"]].sources
+                    or source not in self.sites_for(scope.tenant)[row["website"]].sources
                 ):
                     raise Conflict("Source cannot be added")
                 sources.append(source)
@@ -505,12 +648,25 @@ class Workspace:
         return Scope(row["tenant"], bot)
 
     def publication(self, scope):
+        from functools import lru_cache
+
         with self.connect() as db:
             row = db.execute(
-                """SELECT w.website,p.revision,p.snapshot FROM bm_workspace w
-                JOIN bm_publication p ON (p.tenant,p.bot,p.revision)=(w.tenant,w.bot,w.published_revision)
-                WHERE w.tenant=%s AND w.bot=%s""",
+                "SELECT published_revision FROM bm_workspace WHERE tenant=%s AND bot=%s",
                 (scope.tenant, scope.bot),
+            ).fetchone()
+        if not row or not row["published_revision"]:
+            raise Missing("Chatbot has no active publication")
+        if not hasattr(self, "_published"):
+            self._published = lru_cache(maxsize=64)(self._read_publication)
+        return self._published(scope, row["published_revision"])
+
+    def _read_publication(self, scope, revision):
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT w.website,p.revision,p.snapshot FROM bm_publication p
+            JOIN bm_workspace w USING(tenant,bot) WHERE p.tenant=%s AND p.bot=%s AND p.revision=%s""",
+                (scope.tenant, scope.bot, revision),
             ).fetchone()
         if not row:
             raise Missing("Chatbot has no active publication")

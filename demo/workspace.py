@@ -14,8 +14,8 @@ from pgserver.utils import PostmasterInfo
 from psycopg.conninfo import make_conninfo
 
 from botmerge.dashboard import make_dashboard
-from botmerge.inference import Gemini
 from botmerge.mcp_runtime import app_for
+from botmerge.orchestration import AdkGeneration, configure_agent_logging
 from botmerge.policy import Registry
 from botmerge.transport import Origin
 from botmerge.workspace import Site, Source, Workspace
@@ -68,7 +68,8 @@ def local_postgres(root: Path):
 
 
 @contextmanager
-def platform(root: Path, port: int, *, generator=Gemini, start_worker=True):
+def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=True):
+    configure_agent_logging()
     assets = ROOT / "web" / "dist"
     if not (assets / "index.html").is_file():
         raise RuntimeError("Build the dashboard first with npm --prefix web run build")

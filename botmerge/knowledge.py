@@ -1,0 +1,178 @@
+"""Bounded, source-backed extraction for verified sites and synthetic owner documents."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import deque
+from pathlib import Path, PurePath
+from urllib.parse import urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+
+from bs4 import BeautifulSoup
+
+from .discovery import Page, words
+from .transport import FetchDenied, fetch
+
+
+def validate_documents(documents):
+    if len(documents) > 3:
+        raise ValueError("Up to three synthetic documents")
+    result = []
+    for doc in documents:
+        name = doc["name"]
+        if (
+            not name
+            or PurePath(name).name != name
+            or len(name) > 120
+            or PurePath(name).suffix.lower() not in (".pdf", ".docx", ".txt")
+        ):
+            raise ValueError("Unsupported document name or format")
+        try:
+            raw = base64.b64decode(doc["content"], validate=True)
+        except (ValueError, TypeError):
+            raise ValueError("Invalid document encoding") from None
+        if not 0 < len(raw) <= 524288:
+            raise ValueError("Document exceeds the size limit")
+        result.append(
+            {"name": name, "content": doc["content"], "digest": hashlib.sha256(raw).hexdigest()}
+        )
+    return result
+
+
+def document_text(doc):
+    raw = base64.b64decode(doc["content"], validate=True)
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(Path(__file__).with_name("document_reader.py")),
+                doc["name"],
+            ],
+            input=raw,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=8,
+            env={"PATH": os.defpath},
+            cwd="/tmp",
+        )
+        return json.loads(result.stdout)
+    except (subprocess.SubprocessError, ValueError):
+        raise ValueError("Document extraction failed or exceeded limits") from None
+
+
+def chunks(text):
+    for para in text.splitlines():
+        line = " ".join(para.split())
+        if len(line) < 8:
+            continue
+        while len(line) > 800:
+            cut = line.rfind(" ", 0, 800)
+            if cut < 1:
+                cut = 800
+            yield line[:cut]
+            line = line[cut:].lstrip()
+        if line:
+            yield line
+
+
+def ingest(origin, challenge, documents):
+    if (
+        len(challenge) < 24
+        or fetch(origin, "/.well-known/botmerge", "text/plain").strip() != challenge
+    ):
+        raise ValueError("Website control verification failed")
+    robot = RobotFileParser()
+    try:
+        robot.parse(fetch(origin, "/robots.txt", "text/plain").decode().splitlines())
+    except FetchDenied as exc:
+        # Only a missing rules file authorizes crawling without rules.
+        if getattr(exc, "status", None) != 404:
+            raise
+        robot.parse([])
+    queue = deque(["/"])
+    visited: set[str] = set()
+    passages: list[str] = []
+    citations = []
+    seen = set()
+    title = ""
+
+    def add(text, citation):
+        key = " ".join(text.casefold().split())
+        if key in seen or len(passages) >= 120:
+            return
+        seen.add(key)
+        passages.append(text)
+        citations.append(citation)
+
+    for doc in documents:
+        for text in chunks(document_text(doc)[:80000]):
+            add(text, "Document · " + doc["name"] + " · " + doc["digest"][:12])
+    while queue and len(visited) < 8 and len(passages) < 120:
+        path = queue.popleft()
+        if path in visited:
+            continue
+        visited.add(path)
+        url = origin.url + path
+        if not robot.can_fetch("BotMerge", url):
+            continue
+        try:
+            raw = fetch(origin, path, "text/html")
+        except FetchDenied as exc:
+            if path != "/" and exc.status in (404, 410):
+                continue
+            raise
+        soup = BeautifulSoup(raw, "html.parser")
+        for tag in soup.select(
+            "script, style, template, nav, footer, header, aside, form, noscript, [hidden]"
+        ):
+            tag.decompose()
+        if not title and soup.title:
+            title = soup.title.get_text(" ", strip=True)
+        body = soup.select_one("main,article") or soup.body or soup
+        for el in body.select("p,li,dd,td"):
+            for text in chunks(el.get_text(" ", strip=True)):
+                add(text, url)
+        for a in body.select("a[href]")[:64]:
+            dest = urlsplit(urljoin(url, str(a["href"])))
+            if (
+                dest.scheme + "://" + dest.netloc == origin.url
+                and not dest.query
+                and re.fullmatch(r"/[\w/.-]*", dest.path)
+                and ".." not in dest.path
+                and dest.path not in visited
+                and len(queue) < 64
+            ):
+                queue.append(dest.path)
+    if not passages:
+        raise ValueError("No usable authorized content")
+    digest = hashlib.sha256(repr(list(zip(passages, citations))).encode()).hexdigest()
+    return Page(title, tuple(passages), origin.url + "/", digest, tuple(citations))
+
+
+def index_passages(passages, facts=()):
+    index: dict[str, list[int]] = {}
+    for i, passage in enumerate(passages):
+        for term in words(passage):
+            index.setdefault(term, []).append(i)
+    for fact in facts:
+        for term in words(fact["topic"]):
+            positions = index.setdefault(term, [])
+            if fact["passage"] not in positions:
+                positions.append(fact["passage"])
+    return index
+
+
+def relevant(page, question, limit=3):
+    index = page.index or index_passages(page.passages)
+    scores: dict[int, float] = {}
+    for term in sorted(words(question)):
+        matches = index.get(term, [])
+        for i in matches:
+            scores[i] = scores.get(i, 0.0) + 1.0 / len(matches)
+    return sorted(scores, key=lambda i: (-scores[i], i))[:limit]
