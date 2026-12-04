@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import secrets
+from typing import Literal
+from uuid import UUID
+
+import httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from .discovery import Page, words
+from .inference import Strict
+from .policy import Denied
+
+
+class Route(Strict):
+    kind: Literal["passage", "tool", "abstain"]
+    reference: str
+
+
+def choose(workspace, scope, page, tools, question):
+    # Only previously ingested synthetic vocabulary can leave the local widget.
+    vocabulary = words(" ".join([*page.passages, *(t.description or "" for t in tools)]))
+    keywords = sorted(words(question) & vocabulary)
+    if not keywords:
+        return Route(kind="abstain", reference="")
+    with workspace.inference(scope) as generator:
+        return generator.generate(
+            "route",
+            {
+                "keywords": keywords,
+                "passages": page.passages,
+                "tools": [{"name": t.name, "description": t.description} for t in tools],
+            },
+            Route,
+        )
+
+
+async def answer(workspace, scope, question, mcp_url, credentials, origins):
+    import asyncio
+
+    publication = workspace.publication(scope)
+    page = Page(**publication["snapshot"]["page"])
+    site = workspace.sites[publication["website"]]
+    auth = "Bearer " + secrets.token_urlsafe(32)
+    for source, config in site.sources.items():
+        origins[scope, source] = config.origin
+    credentials[auth] = scope
+    result = {
+        "answer": "The published sources do not establish an answer.",
+        "kind": "abstain",
+        "citations": [],
+    }
+    grant = None
+    try:
+        async with (
+            httpx.AsyncClient(
+                headers={"Authorization": auth}, trust_env=False, timeout=8
+            ) as client,
+            streamable_http_client(mcp_url, http_client=client) as (reader, writer, _),
+            ClientSession(reader, writer) as session,
+        ):
+            await session.initialize()
+            tools = (await session.list_tools()).tools
+            route = await asyncio.to_thread(choose, workspace, scope, page, tools, question)
+            if route.kind == "tool" and route.reference in {t.name for t in tools}:
+                reply = await session.call_tool(route.reference, {})
+                if reply.isError or not reply.structuredContent:
+                    raise Denied("Live source unavailable")
+                grant = UUID(reply.structuredContent["grant"])
+                values = reply.structuredContent["data"]
+                result = {
+                    "answer": " · ".join(
+                        f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in values.items()
+                    ),
+                    "citations": [route.reference],
+                    "kind": "live",
+                }
+            elif route.kind == "passage" and route.reference in {
+                str(i) for i in range(len(page.passages))
+            }:
+                result = {
+                    "answer": page.passages[int(route.reference)],
+                    "citations": [page.url],
+                    "kind": "static",
+                }
+    finally:
+        credentials.pop(auth, None)
+    return result, publication["revision"], grant

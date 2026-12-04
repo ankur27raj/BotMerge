@@ -44,7 +44,7 @@ class Origin:
         ):
             raise FetchDenied("Register an exact origin")
         if self.local_fixture:
-            if u.scheme != "http" or u.hostname != "127.0.0.1" or not u.port:
+            if u.scheme != "http" or u.hostname not in {"127.0.0.1", "localhost"} or not u.port:
                 raise FetchDenied("Development fixtures require an explicit loopback origin")
         elif u.scheme != "https":
             raise FetchDenied("HTTPS required")
@@ -73,7 +73,9 @@ def fetch(
     host = u.hostname
     assert host is not None
     port = u.port or 443
-    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses = socket.getaddrinfo(
+        "127.0.0.1" if origin.local_fixture else host, port, type=socket.SOCK_STREAM
+    )
     if not addresses or any(
         not permitted_address(str(a[4][0]), origin.local_fixture) for a in addresses
     ):

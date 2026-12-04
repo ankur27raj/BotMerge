@@ -1,0 +1,420 @@
+"""Local owner and admitted widget HTTP interfaces."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from contextlib import asynccontextmanager
+from pathlib import Path
+from time import monotonic
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import Headers, MutableHeaders
+
+from .chat import answer
+from .policy import Denied, Scope
+from .workspace import Conflict, Missing, Workspace
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Login(Input):
+    password: str = Field(min_length=1, max_length=256)
+
+
+class Create(Input):
+    name: str = Field(min_length=1, max_length=80)
+    website: str = Field(max_length=300)
+    sources: list[str] = Field(max_length=8)
+    authorized: Literal[True]
+    request_id: str | None = Field(default=None, max_length=36)
+
+
+class Revision(Input):
+    revision: int = Field(ge=1)
+
+
+class Capability(Revision):
+    id: str = Field(max_length=100)
+
+
+class Decision(Capability):
+    decision: Literal["approved", "rejected"]
+    attest: bool
+    clarification: str = Field(default="", max_length=500)
+
+
+class AddSource(Revision):
+    source: str = Field(max_length=64)
+    authorized: Literal[True]
+
+
+class Admission(Input):
+    invite: str | None = Field(default=None, max_length=240)
+
+
+class Message(Input):
+    question: str = Field(min_length=1, max_length=500)
+
+
+class BrowserBoundary:
+    def __init__(self, app, base):
+        self.app, self.base = app, base
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        if headers.get("host") != urlsplit(self.base).netloc:
+            return await Response(status_code=403)(scope, receive, send)
+        if scope["method"] == "POST":
+            if (
+                headers.get("origin") != self.base
+                or headers.get("content-type", "").split(";")[0] != "application/json"
+            ):
+                return await Response(status_code=403)(scope, receive, send)
+            length = headers.get("content-length", "")
+            if not length.isdigit() or len(length) > 6 or int(length) > 8192:
+                return await Response(status_code=413)(scope, receive, send)
+
+        async def bounded_send(message):
+            if message["type"] == "http.response.start":
+                out = MutableHeaders(scope=message)
+                out["Cache-Control"] = "no-store"
+                out["X-Content-Type-Options"] = "nosniff"
+                out["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                out.setdefault(
+                    "Content-Security-Policy",
+                    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+                )
+            await send(message)
+
+        await self.app(scope, receive, bounded_send)
+
+
+class PublishedAnswer(JSONResponse):
+    """Buffer the answer. Order the ASGI writer handoff with publication changes."""
+
+    def __init__(self, data, workspace, scope, revision, grant, token):
+        super().__init__(data)
+        self.workspace, self.scope, self.revision, self.grant, self.session = (
+            workspace,
+            scope,
+            revision,
+            grant,
+            workspace.digest(token),
+        )
+
+    async def __call__(self, scope, receive, send):
+        ctx = self.scope
+        async with await psycopg.AsyncConnection.connect(self.workspace.registry.dsn) as db:
+            await db.execute("SET LOCAL lock_timeout = '2s'")
+            await db.execute(
+                "SELECT 1 FROM bm_scope WHERE tenant=%s AND bot=%s FOR UPDATE",
+                (ctx.tenant, ctx.bot),
+            )
+            current = await db.execute(
+                """SELECT 1 FROM bm_workspace w JOIN bm_viewer s USING(tenant,bot)
+                 WHERE w.tenant=%s AND w.bot=%s AND w.published_revision=%s
+                 AND s.digest=%s AND s.expires_at>now() FOR SHARE OF s""",
+                (ctx.tenant, ctx.bot, self.revision, self.session),
+            )
+            allowed = await current.fetchone()
+            if allowed and self.grant:
+                current = await db.execute(
+                    "SELECT 1 FROM bm_grant WHERE tenant=%s AND bot=%s AND id=%s AND active",
+                    (ctx.tenant, ctx.bot, self.grant),
+                )
+                allowed = await current.fetchone()
+            if not allowed:
+                return await JSONResponse(
+                    {"detail": "Publication or access changed"}, status_code=409
+                )(scope, receive, send)
+            async with asyncio.timeout(1):
+                await super().__call__(scope, receive, send)
+
+
+def make_dashboard(
+    workspace: Workspace,
+    base: str,
+    owner_name: str,
+    mcp_url: str,
+    credentials: dict,
+    origins: dict,
+    assets: Path,
+    *,
+    start_worker=True,
+):
+    cookie = "bm_owner_session"
+    login_failures: deque[float] = deque()
+    chat_times: deque[float] = deque()
+
+    async def worker(stop):
+        while not stop.is_set():
+            done = await asyncio.to_thread(workspace.work_one)
+            if not done:
+                try:
+                    await asyncio.wait_for(stop.wait(), 0.35)
+                except TimeoutError:
+                    pass
+
+    @asynccontextmanager
+    async def lifespan(app):
+        stop = asyncio.Event()
+        task = asyncio.create_task(worker(stop)) if start_worker else None
+        try:
+            yield
+        finally:
+            stop.set()
+            if task:
+                await task
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    app.add_middleware(BrowserBoundary, base=base)
+
+    @app.exception_handler(Missing)
+    async def missing(request, exc):
+        return JSONResponse({"detail": "Chatbot unavailable"}, status_code=404)
+
+    @app.exception_handler(Denied)
+    async def denied(request, exc):
+        return JSONResponse({"detail": "Access denied"}, status_code=403)
+
+    @app.exception_handler(Conflict)
+    async def conflict(request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(ValueError)
+    async def invalid(request, exc):
+        return JSONResponse({"detail": "Invalid request or review decision"}, status_code=422)
+
+    def owner(request: Request):
+        identity = workspace.owner(request.cookies.get(cookie, ""))
+        if not identity:
+            raise HTTPException(401, "Sign in to continue")
+        return identity
+
+    require_owner = Depends(owner)
+
+    @app.post("/v1/login")
+    async def login(body: Login):
+        now = monotonic()
+        while login_failures and login_failures[0] < now - 60:
+            login_failures.popleft()
+        if len(login_failures) >= 8:
+            raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
+        login_failures.append(now)
+        token = await asyncio.to_thread(workspace.login, owner_name, body.password)
+        if not token:
+            raise HTTPException(401, "Sign-in failed")
+        response = JSONResponse({"owner": owner_name})
+        response.set_cookie(
+            cookie,
+            token,
+            httponly=True,
+            samesite="strict",
+            secure=base.startswith("https:"),
+            path="/v1",
+            max_age=28800,
+        )
+        return response
+
+    @app.post("/v1/logout")
+    def logout(request: Request, user=require_owner):
+        workspace.logout(request.cookies[cookie])
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(cookie, path="/v1")
+        return response
+
+    @app.get("/v1/me")
+    def me(user=require_owner):
+        return {
+            "owner": user["name"],
+            "sites": [
+                {"url": s.origin.url, "sources": list(s.sources)} for s in workspace.sites.values()
+            ],
+        }
+
+    @app.get("/v1/bots")
+    def listing(user=require_owner):
+        return workspace.summaries(user["tenant"])
+
+    def detail(scope):
+        r = workspace.get(scope)
+        public = r["published_revision"] is not None
+        active = workspace.registry.active(scope) if public else {}
+        proposals = []
+        for src, items in r["mapped"].items():
+            for p in items:
+                m = p["manifest"] or {}
+                evidence = ""
+                if m.get("journey") is not None:
+                    evidence = r["profile"]["journeys"][m["journey"]]["quote"]
+                proposals.append(
+                    {
+                        "id": p["id"],
+                        "source": src,
+                        "path": p["path"],
+                        "status": p["status"],
+                        "decision": p["decision"],
+                        "clarification": p.get("clarification", ""),
+                        "active": m.get("name") in active,
+                        "reason": p["reason"],
+                        "fields": m.get("proposed_fields", []),
+                        "description": m.get("description", ""),
+                        "method": p["method"],
+                        "evidence": evidence,
+                    }
+                )
+        return {
+            "id": r["bot"],
+            "name": r["name"],
+            "website": r["website"],
+            "sources": r["sources"],
+            "stage": r["stage"],
+            "revision": r["revision"],
+            "published": public,
+            "profile": r["profile"],
+            "proposals": proposals,
+            "error": r["error"],
+            "widget_url": f"{base}/widget/{scope.bot}" if public else None,
+            "embed": f'<script defer src="{base}/embed.js" data-bot="{scope.bot}"></script>'
+            if public
+            else None,
+            "host_url": f"{r['website']}/?bot={scope.bot}#bm-invite={workspace.invite(scope, r['published_revision'], r['website'])}"
+            if public
+            else None,
+        }
+
+    @app.post("/v1/bots", status_code=201)
+    def create(body: Create, user=require_owner):
+        return detail(
+            workspace.create(
+                user["tenant"],
+                body.name,
+                body.website,
+                body.sources,
+                user["name"],
+                UUID(body.request_id) if body.request_id is not None else None,
+            )
+        )
+
+    @app.get("/v1/bots/{bot}")
+    def get(bot: UUID, user=require_owner):
+        return detail(Scope(user["tenant"], bot))
+
+    @app.post("/v1/bots/{bot}/decisions")
+    def decide(bot: UUID, body: Decision, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(
+            scope,
+            body.revision,
+            user["name"],
+            "decision",
+            candidate=body.id,
+            decision=body.decision,
+            attest=body.attest,
+            clarification=body.clarification,
+        )
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/revoke")
+    def revoke(bot: UUID, body: Capability, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(scope, body.revision, user["name"], "revoke", candidate=body.id)
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/sources")
+    def add(bot: UUID, body: AddSource, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(
+            scope,
+            body.revision,
+            user["name"],
+            "sources",
+            source=body.source,
+            attest=body.authorized,
+        )
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/{action}")
+    def change(
+        bot: UUID,
+        action: Literal["retry", "publish", "unpublish"],
+        body: Revision,
+        user=require_owner,
+    ):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(scope, body.revision, user["name"], action)
+        return detail(scope)
+
+    @app.post("/v1/widget/{bot}/sessions")
+    def admission(bot: UUID, body: Admission, request: Request):
+        return {"token": workspace.admit_viewer(bot, body.invite, request.cookies.get(cookie, ""))}
+
+    @app.post("/v1/widget/{bot}/messages")
+    async def message(bot: UUID, body: Message, request: Request):
+        # Use the public pointer first so an unpublished frame sees the same 404 as new loads.
+        with workspace.connect() as db:
+            if not db.execute(
+                "SELECT 1 FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL", (bot,)
+            ).fetchone():
+                raise Missing()
+        authorization = request.headers.get("authorization", "")
+        if not authorization.startswith("Bearer "):
+            raise Denied("Widget admission required")
+        token = authorization[7:]
+        scope = workspace.viewer(bot, token)
+        workspace.publication(scope)
+        now = monotonic()
+        while chat_times and chat_times[0] < now - 60:
+            chat_times.popleft()
+        if len(chat_times) >= 10:
+            raise HTTPException(429, "Chat is busy. Try again in a minute.")
+        chat_times.append(now)
+        try:
+            data, revision, grant = await answer(
+                workspace, scope, body.question, mcp_url, credentials, origins
+            )
+            return PublishedAnswer(data, workspace, scope, revision, grant, token)
+        except (Missing, Conflict, Denied):
+            raise
+        except Exception:  # noqa: BLE001 -- SDK details can include sensitive request data
+            raise HTTPException(503, "Answer unavailable. Please try again later.") from None
+
+    @app.get("/widget/{bot}")
+    def widget(bot: UUID):
+        with workspace.connect() as db:
+            row = db.execute(
+                "SELECT website FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL",
+                (bot,),
+            ).fetchone()
+        if not row:
+            raise Missing()
+        return FileResponse(
+            assets / "index.html",
+            headers={
+                "Content-Security-Policy": f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' {row['website']}; object-src 'none'; base-uri 'none'"
+            },
+        )
+
+    @app.get("/")
+    def index():
+        return FileResponse(assets / "index.html")
+
+    @app.get("/embed.js")
+    def loader():
+        return FileResponse(assets / "embed.js", media_type="application/javascript")
+
+    app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
+    return app

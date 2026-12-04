@@ -5,6 +5,7 @@ description = "Domain-aware website to MCP integration platform"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "beautifulsoup4>=4.13,<5",
+  "cryptography>=45,<51",
   "fastapi>=0.115,<1",
   "google-genai>=1.55,<3",
   "openapi-spec-validator>=0.7,<0.10",

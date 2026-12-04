@@ -1,0 +1,38 @@
+CREATE TABLE IF NOT EXISTS bm_owner (
+    tenant uuid PRIMARY KEY, name text UNIQUE NOT NULL, password_hash text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bm_session (
+    digest bytea PRIMARY KEY, tenant uuid NOT NULL REFERENCES bm_owner, expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bm_workspace (
+    bot uuid PRIMARY KEY, tenant uuid NOT NULL REFERENCES bm_owner, name text NOT NULL,
+    website text NOT NULL, sources jsonb NOT NULL, stage text NOT NULL, revision integer NOT NULL DEFAULT 1,
+    page jsonb, profile jsonb, mapped jsonb NOT NULL DEFAULT '{}', error text,
+    published_revision integer, created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot)
+);
+CREATE TABLE IF NOT EXISTS bm_publication (
+    tenant uuid NOT NULL, bot uuid NOT NULL, revision integer NOT NULL,
+    snapshot jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(tenant,bot,revision), FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot)
+);
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS request_id uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS bm_create_request ON bm_workspace(tenant,request_id);
+CREATE TABLE IF NOT EXISTS bm_event (
+    tenant uuid NOT NULL, bot uuid NOT NULL, revision integer NOT NULL, actor text NOT NULL,
+    action text NOT NULL, detail jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot)
+);
+CREATE TABLE IF NOT EXISTS bm_model_budget (
+    day date PRIMARY KEY, attempts integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bm_inference (
+    tenant uuid NOT NULL, bot uuid NOT NULL, receipt jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot)
+);
+CREATE TABLE IF NOT EXISTS bm_viewer (
+    digest bytea PRIMARY KEY, invite_digest bytea UNIQUE NOT NULL,
+    tenant uuid NOT NULL, bot uuid NOT NULL, expires_at timestamptz NOT NULL,
+    FOREIGN KEY(tenant,bot) REFERENCES bm_scope(tenant,bot)
+);

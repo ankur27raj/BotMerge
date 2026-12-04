@@ -81,6 +81,7 @@ class Proposal:
     status: str
     reason: str
     manifest: dict | None = None
+    method: str = "GET"
 
 
 def discover(
@@ -116,8 +117,8 @@ def discover(
             if method not in {"get", "post", "put", "patch", "delete", "options", "head", "trace"}:
                 continue
 
-            def excluded(reason: str, path: str = path) -> Proposal:
-                return Proposal(source, path, "excluded", reason)
+            def excluded(reason: str, path: str = path, verb: str = method) -> Proposal:
+                return Proposal(source, path, "excluded", reason, method=verb.upper())
 
             if method != "get":
                 result.append(excluded("Only verified GET reads can be published"))
@@ -210,10 +211,22 @@ def approve(
     *,
     read_only_public_attestation: bool,
 ) -> UUID:
-    if not read_only_public_attestation or proposal.status != "candidate" or not proposal.manifest:
+    config = approved_config(proposal, fields, read_only_public_attestation)
+    return registry.publish(scope, config["name"], config)
+
+
+def approved_config(
+    proposal: Proposal, fields: list[str], read_only_public_attestation: bool
+) -> dict:
+    if (
+        not read_only_public_attestation
+        or proposal.method != "GET"
+        or proposal.status != "candidate"
+        or not proposal.manifest
+    ):
         raise ValueError("An owner-approved public read is required")
     manifest = proposal.manifest
     proposed = set(manifest.get("proposed_fields", manifest["schema"]["properties"]))
     if not fields or not set(fields) <= proposed & manifest["schema"]["properties"].keys():
         raise ValueError("Explicit field selection is required")
-    return registry.publish(scope, manifest["name"], {**manifest, "fields": sorted(set(fields))})
+    return {**manifest, "fields": sorted(set(fields))}

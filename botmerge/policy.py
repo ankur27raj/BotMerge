@@ -55,16 +55,20 @@ class Registry:
             yield db
 
     def publish(self, scope: Scope, name: str, config: dict) -> UUID:
-        grant = uuid4()
         with self.guard(scope) as db:
-            db.execute(
-                "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND name=%s",
-                (scope.tenant, scope.bot, name),
-            )
-            db.execute(
-                "INSERT INTO bm_grant VALUES (%s,%s,%s,%s,%s,true)",
-                (scope.tenant, scope.bot, grant, name, Jsonb(config)),
-            )
+            return self.publish_in_transaction(db, scope, name, config)
+
+    @staticmethod
+    def publish_in_transaction(db, scope: Scope, name: str, config: dict) -> UUID:
+        grant = uuid4()
+        db.execute(
+            "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND name=%s",
+            (scope.tenant, scope.bot, name),
+        )
+        db.execute(
+            "INSERT INTO bm_grant VALUES (%s,%s,%s,%s,%s,true)",
+            (scope.tenant, scope.bot, grant, name, Jsonb(config)),
+        )
         return grant
 
     def revoke(self, scope: Scope, grant: UUID) -> None:

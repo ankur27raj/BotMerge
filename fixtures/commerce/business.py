@@ -6,7 +6,8 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 
 def operation(name, summary, description, public_key):
@@ -48,7 +49,15 @@ PUBLIC_READS = {
 
 
 @contextmanager
-def serve(db: Path, source: str, proof: bytes, receipts: list[str] | None = None):
+def serve(
+    db: Path,
+    source: str,
+    proof: bytes,
+    receipts: list[str] | None = None,
+    *,
+    port: int = 0,
+    widget_base: str = "",
+):
     catalog = source == "catalog"
     path, field = ("/catalog/count", "products") if catalog else ("/inventory/now", "available")
     summary = "Count catalog products" if catalog else "Read stock availability"
@@ -85,6 +94,17 @@ def serve(db: Path, source: str, proof: bytes, receipts: list[str] | None = None
                 body, mime = proof, "text/plain"
             elif target == "/":
                 body, mime = html, "text/html"
+                bot_value = parse_qs(urlsplit(self.path).query).get("bot", [""])[0]
+                if widget_base and bot_value:
+                    try:
+                        bot = UUID(bot_value)
+                    except ValueError:
+                        self.send_error(400)
+                        return
+                    snippet = (
+                        f'<script defer src="{widget_base}/embed.js" data-bot="{bot}"></script>'
+                    )
+                    body = html.replace(b"</body>", snippet.encode() + b"</body>")
             elif target == "/openapi.json":
                 body, mime = json.dumps(spec).encode(), "application/json"
             elif target == path:
@@ -104,7 +124,7 @@ def serve(db: Path, source: str, proof: bytes, receipts: list[str] | None = None
         def log_message(self, *args):
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

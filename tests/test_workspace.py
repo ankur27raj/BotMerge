@@ -1,0 +1,280 @@
+"""Dashboard regressions against PostgreSQL, with deterministic synthetic inference."""
+
+import asyncio
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pgserver
+import pytest
+
+from botmerge.dashboard import PublishedAnswer, make_dashboard
+from botmerge.inference import Journey, Mapping, Mappings, Profile
+from botmerge.policy import Denied, Registry, Scope
+from botmerge.transport import Origin
+from botmerge.workspace import Conflict, Missing, Site, Source, Workspace
+from fixtures.commerce.business import PUBLIC_READS, seed, serve
+
+
+class TestProvider:
+    __test__ = False
+
+    def __init__(self):
+        self.calls = []
+        self.fail_next = False
+
+    def generate(self, stage, payload, schema):
+        self.calls.append(stage)
+        if self.fail_next:
+            self.fail_next = False
+            raise RuntimeError("private diagnostic")
+        if stage == "profile":
+            return Profile(
+                journeys=[Journey(task="Find products", passage=0, quote=payload["passages"][0])],
+                gaps=[],
+            )
+        assert stage == "mapping"
+        return Mappings(
+            operations=[
+                Mapping(
+                    path=op["path"],
+                    status="clarify" if op["needs_owner_evidence"] else "candidate",
+                    reason="Is this public?" if op["needs_owner_evidence"] else "Public count",
+                    journey=-1 if op["needs_owner_evidence"] else 0,
+                    fields=[] if op["needs_owner_evidence"] else ["products"],
+                )
+                for op in payload["operations"]
+            ]
+        )
+
+
+@pytest.fixture(scope="module")
+def infrastructure():
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="bm-web-") as tmp:
+        root = Path(tmp)
+        pg = pgserver.get_server(root / "pg")
+        try:
+            db = root / "business.db"
+            seed(db, 12)
+            proof = uuid4().hex.encode()
+            with serve(db, "catalog", proof) as url:
+                origin = Origin(url, True)
+                source = Source(origin, "/openapi.json", PUBLIC_READS["catalog"])
+                sites = {url: Site(origin, proof, {"catalog": source})}
+                yield Registry(pg.get_uri()), sites
+        finally:
+            pg.cleanup()
+
+
+@pytest.fixture
+def setup(infrastructure):
+    registry, sites = infrastructure
+    provider = TestProvider()
+    w = Workspace(registry, sites, lambda: provider)
+    w.initialize()
+    name, password = str(uuid4()), str(uuid4())
+    w.create_owner(name, password)
+    session = w.login(name, password)
+    tenant = w.owner(session)["tenant"]
+    return w, provider, name, tenant, session
+
+
+def test_checkpoint_retry_review_and_immediate_revocation(setup):
+    w, provider, actor, tenant, owner_session = setup
+    url = next(iter(w.sites))
+    scope = w.create(tenant, "Store", url, [], actor)
+
+    def change(action, **kwargs):
+        w.change(scope, w.get(scope)["revision"], actor, action, **kwargs)
+
+    with pytest.raises(Conflict):
+        change("publish")
+    assert w.work_one()
+    # A new worker reconstructs the saved draft with the same private DB.
+    w = Workspace(w.registry, w.sites, lambda: provider)
+    assert w.get(scope)["stage"] == "understanding"
+    assert w.work_one() and provider.calls == ["profile"]
+    change("publish")
+    basic = w.publication(scope)["revision"]
+    invite = w.invite(scope, basic, url)
+    viewer = w.admit_viewer(scope.bot, invite, "")
+    assert w.viewer(scope.bot, viewer) == scope
+    with pytest.raises(Denied):
+        w.admit_viewer(scope.bot, invite, "")
+    with pytest.raises(Denied):
+        w.admit_viewer(scope.bot, invite + "x", "")
+    with pytest.raises(Denied):
+        w.viewer(uuid4(), viewer)
+    with pytest.raises(Missing):
+        w.get(Scope(uuid4(), scope.bot))
+    change("sources", source="catalog", attest=True)
+    provider.fail_next = True
+    assert w.work_one() and w.get(scope)["stage"] == "failed"
+    assert "private" not in w.get(scope)["error"]
+    assert w.publication(scope)["revision"] == basic
+    change("retry")
+    assert w.work_one() and provider.calls == ["profile", "mapping", "mapping"]
+    row = w.get(scope)
+    proposals = {p["path"]: p for p in row["mapped"]["catalog"]}
+    candidate = proposals["/catalog/count"]["id"]
+    clarify = proposals["/indicator"]["id"]
+    with pytest.raises(Conflict):
+        change("publish")
+    for proposal, attest in [
+        (candidate, False),
+        (clarify, True),
+        (proposals["/checkout"]["id"], True),
+    ]:
+        with pytest.raises(ValueError):
+            change("decision", candidate=proposal, decision="approved", attest=attest)
+    change("decision", candidate=clarify, decision="rejected", clarification="Internal only")
+    with pytest.raises(Conflict):
+        w.change(scope, row["revision"], actor, "publish")
+    change("decision", candidate=candidate, decision="approved", attest=True)
+    assert w.registry.active(scope) == {}
+    old_invite = w.invite(scope, basic, url)
+    change("publish")
+    published = w.publication(scope)
+    assert published["revision"] > basic
+    assert any(
+        p.get("clarification") == "Internal only"
+        for p in published["snapshot"]["mapped"]["catalog"]
+    )
+    with pytest.raises(Denied):
+        w.admit_viewer(scope.bot, old_invite, "")
+    grant, config = w.registry.active(scope)["catalog_snapshot"]
+    assert config["fields"] == ["products"]
+    response = PublishedAnswer(
+        {"answer": "private buffered result"}, w, scope, published["revision"], grant, viewer
+    )
+
+    async def release():
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+
+        await response({"type": "http"}, None, send)
+        return sent
+
+    assert asyncio.run(release())[0]["status"] == 200
+    change("revoke", candidate=candidate)
+    blocked = asyncio.run(release())
+    assert blocked[0]["status"] == 409 and b"buffered" not in blocked[1]["body"]
+    assert w.registry.active(scope) == {}
+    change("unpublish")
+    with pytest.raises(Denied):
+        w.viewer(scope.bot, viewer)
+    with pytest.raises(Missing):
+        w.admit_viewer(scope.bot, None, owner_session)
+    change("publish")
+    assert w.registry.active(scope) == {}
+
+
+def test_concurrent_create_and_cross_tenant_access(setup):
+    w, _, actor, tenant, session = setup
+    request_id = uuid4()
+    url = next(iter(w.sites))
+
+    def create(name):
+        return w.create(tenant, name, url, [], actor, request_id)
+
+    with ThreadPoolExecutor(2) as pool:
+        a, b = pool.map(create, ["Demo", "Demo"])
+    assert a == b and len(w.summaries(tenant)) == 1
+    with pytest.raises(Conflict):
+        create("Another bot")
+    with pytest.raises(Denied):
+        w.change(Scope(uuid4(), a.bot), 1, actor, "publish")
+    assert w.work_one() and w.work_one()
+    w.change(a, w.get(a)["revision"], actor, "publish")
+    other = str(uuid4())
+    w.create_owner(other, other)
+    with pytest.raises(Denied):
+        w.admit_viewer(a.bot, None, w.login(other, other))
+    w.logout(session)
+    assert w.owner(session) is None
+
+
+def test_http_boundary_and_management_auth(setup, tmp_path):
+    w, _, actor, _, session = setup
+    (tmp_path / "assets").mkdir()
+    base = "http://127.0.0.1:8790"
+    app = make_dashboard(w, base, actor, "", {}, {}, tmp_path, start_worker=False)
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=base
+        ) as client:
+            assert (await client.get("/v1/bots")).status_code == 401
+            assert (
+                await client.get("/v1/bots", headers={"Authorization": "Bearer " + session})
+            ).status_code == 401
+            client.cookies.set("bm_owner_session", session)
+            assert (await client.get("/v1/me")).status_code == 200
+            assert (
+                await client.get("/v1/me", headers={"host": "untrusted.invalid"})
+            ).status_code == 403
+            assert (
+                await client.post(
+                    "/v1/logout", json={}, headers={"origin": "http://elsewhere.invalid"}
+                )
+            ).status_code == 403
+            assert (
+                await client.post(
+                    "/v1/bots",
+                    json={
+                        "name": "Demo",
+                        "website": next(iter(w.sites)),
+                        "sources": [],
+                        "authorized": False,
+                    },
+                    headers={"origin": base},
+                )
+            ).status_code == 422
+            assert (
+                await client.post("/v1/logout", json={}, headers={"origin": base})
+            ).status_code == 200
+            assert (await client.get("/v1/me")).status_code == 401
+
+    asyncio.run(check())
+
+
+def test_chat_sends_only_grounded_vocabulary():
+    from contextlib import nullcontext
+
+    from botmerge.chat import Route, choose
+    from botmerge.discovery import Page
+
+    payloads = []
+
+    class Router:
+        def generate(self, stage, payload, schema):
+            payloads.append(payload)
+            return Route(kind="passage", reference="0")
+
+    class Local:
+        def inference(self, scope):
+            return nullcontext(Router())
+
+    page = Page("Store", ("Public catalog count",), "https://example.invalid/", "hash")
+    assert choose(Local(), None, page, [], "secret-987").kind == "abstain"
+    assert not payloads
+    assert choose(Local(), None, page, [], "catalog secret-987").kind == "passage"
+    assert payloads == [{"keywords": ["catalog"], "passages": page.passages, "tools": []}]
+
+
+def test_global_budget_stops_before_provider(setup):
+    workspace, provider, _, _, _ = setup
+    with workspace.connect() as db:
+        db.execute("""INSERT INTO bm_model_budget VALUES ((now() AT TIME ZONE
+        'America/Los_Angeles')::date,60) ON CONFLICT(day) DO UPDATE SET attempts=60""")
+    try:
+        with pytest.raises(Conflict), workspace.inference(None):
+            pytest.fail("Exhausted budget allowed a generation")
+        assert not provider.calls
+    finally:
+        with workspace.connect() as db:
+            db.execute("DELETE FROM bm_model_budget")

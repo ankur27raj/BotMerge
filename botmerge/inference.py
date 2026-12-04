@@ -77,11 +77,18 @@ class Gemini:
         self.attempts = 0
         self.usage: list[dict] = []
 
+    def close(self) -> None:
+        self.client.close()
+
     def generate(self, stage: str, payload: dict, schema: type[T]) -> T:
         from google.genai import types
 
         encoded = json.dumps(payload)
-        if stage not in {"profile", "mapping"} or self.attempts >= 3 or len(encoded) > 24000:
+        if (
+            stage not in {"profile", "mapping", "route"}
+            or self.attempts >= 3
+            or len(encoded) > 24000
+        ):
             raise ValueError("Evaluation budget exceeded")
         prompt = (PROMPTS / f"{stage}.txt").read_text()
         self.attempts += 1

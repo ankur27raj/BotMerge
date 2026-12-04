@@ -1,0 +1,92 @@
+"""Launch the persistent, loopback-only BotMerge owner workspace and commerce fixtures."""
+
+import argparse
+import os
+import secrets
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+import pgserver
+import uvicorn
+
+from botmerge.dashboard import make_dashboard
+from botmerge.inference import Gemini
+from botmerge.mcp_runtime import app_for
+from botmerge.policy import Registry
+from botmerge.transport import Origin
+from botmerge.workspace import Site, Source, Workspace
+from demo.run import endpoint
+from fixtures.commerce.business import PUBLIC_READS, seed, serve
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def private_value(path: Path) -> str:
+    if not path.exists():
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(secrets.token_urlsafe(32))
+    return path.read_text().strip()
+
+
+@contextmanager
+def platform(root: Path, port: int, *, generator=Gemini, start_worker=True):
+    assets = ROOT / "web" / "dist"
+    if not (assets / "index.html").is_file():
+        raise RuntimeError("Build the dashboard first with npm --prefix web run build")
+    base = f"http://127.0.0.1:{port}"
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    proof = private_value(root / "site-challenge").encode()
+    with ExitStack() as stack:
+        pg = pgserver.get_server(root / "pgdata")
+        stack.callback(pg.cleanup)
+        registry = Registry(pg.get_uri())
+        sources = {}
+        for offset, (key, initial) in enumerate((("catalog", 12), ("warehouse", 7)), 1):
+            db = root / (key + ".db")
+            if not db.exists():
+                seed(db, initial)
+            addr = stack.enter_context(serve(db, key, proof, port=port + offset, widget_base=base))
+            sources[key] = Source(
+                Origin(addr.replace("127.0.0.1", "localhost"), True),
+                "/openapi.json",
+                PUBLIC_READS[key],
+            )
+        site = Site(sources["catalog"].origin, proof, sources)
+        workspace = Workspace(registry, {site.origin.url: site}, generator)
+        workspace.invite_key = private_value(root / "invite-signing-key").encode()
+        workspace.initialize()
+        owner_name = "Workspace owner"
+        with workspace.connect() as conn:
+            owner = conn.execute("SELECT 1 FROM bm_owner WHERE name=%s", (owner_name,)).fetchone()
+        if not owner:
+            password = os.environ.get("BOTMERGE_OWNER_PASSWORD") or private_value(
+                root / "owner-password"
+            )
+            workspace.create_owner(owner_name, password)
+        tokens: dict = {}
+        origins: dict = {}
+        mcp = stack.enter_context(endpoint(app_for(registry, tokens, origins)))
+        app = make_dashboard(
+            workspace, base, owner_name, mcp, tokens, origins, assets, start_worker=start_worker
+        )
+        yield app, workspace
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=ROOT / ".botmerge")
+    parser.add_argument("--port", type=int, default=8790)
+    args = parser.parse_args()
+    if not 1024 <= args.port <= 65533:
+        parser.error("Choose an unprivileged port with two following fixture ports available")
+    with platform(args.data.resolve(), args.port) as (app, _):
+        print(f"Dashboard: http://127.0.0.1:{args.port}/", flush=True)
+        if (args.data / "owner-password").exists():
+            print(
+                f"Local sign-in password file: {args.data.resolve() / 'owner-password'}", flush=True
+            )
+        uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
