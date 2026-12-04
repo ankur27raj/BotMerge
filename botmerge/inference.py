@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from time import perf_counter
 from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,7 +39,7 @@ class Mapping(Strict):
     path: str
     status: Literal["candidate", "clarify", "excluded"]
     reason: str = Field(min_length=1, max_length=500)
-    journey: int | None
+    journey: int = Field(ge=-1)
     fields: list[str]
 
 
@@ -82,33 +83,46 @@ class Gemini:
         encoded = json.dumps(payload)
         if stage not in {"profile", "mapping"} or self.attempts >= 3 or len(encoded) > 24000:
             raise ValueError("Evaluation budget exceeded")
+        prompt = (PROMPTS / f"{stage}.txt").read_text()
         self.attempts += 1
+        receipt = {
+            "stage": stage,
+            "model": self.model,
+            "attempt": self.attempts,
+            "usage": None,
+            "outcome": "provider_error",
+        }
+        self.usage.append(receipt)
+        started = perf_counter()
         try:
             response = self.client.models.generate_content(
                 model=self.model,
                 contents=encoded,
                 config=types.GenerateContentConfig(
-                    system_instruction=(PROMPTS / f"{stage}.txt").read_text(),
+                    system_instruction=prompt,
                     response_mime_type="application/json",
                     response_json_schema=schema.model_json_schema(),
                     max_output_tokens=2048,
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
             )
-        except Exception:  # noqa: BLE001 -- SDK failures must not expose raw bodies
+        except Exception as exc:  # noqa: BLE001 -- record only class and numeric provider code
+            receipt["error_type"] = type(exc).__name__
+            code = getattr(exc, "code", None)
+            if isinstance(code, int):
+                receipt["http_status"] = code
             raise RuntimeError(
                 "Gemini request failed. Check model access and project quota."
             ) from None
-        self.usage.append(
-            {
-                "stage": stage,
-                "model": response.model_version or self.model,
-                "usage": response.usage_metadata.model_dump(exclude_none=True)
-                if response.usage_metadata
-                else None,
-            }
-        )
-        return schema.model_validate_json(response.text or "")
+        finally:
+            receipt["latency_ms"] = round((perf_counter() - started) * 1000)
+        receipt["model"] = response.model_version or self.model
+        if response.usage_metadata:
+            receipt["usage"] = response.usage_metadata.model_dump(exclude_none=True)
+        receipt["outcome"] = "invalid_structured_output"
+        value = schema.model_validate_json(response.text or "")
+        receipt["outcome"] = "structured_response"
+        return value
 
 
 def understand(generator: Generator, page: Page) -> Profile:
@@ -125,7 +139,7 @@ def understand(generator: Generator, page: Page) -> Profile:
 def map_candidates(
     generator: Generator, profile: Profile, proposals: list[Proposal], spec: dict
 ) -> list[Proposal]:
-    allowed = {p.path: p for p in proposals if p.manifest}
+    allowed = {p.path: p for p in proposals if p.manifest or p.status == "clarify"}
     if not allowed:
         return proposals
     packets = [
@@ -133,10 +147,10 @@ def map_candidates(
             "path": path,
             "summary": spec["paths"][path]["get"].get("summary"),
             "description": spec["paths"][path]["get"].get("description"),
-            "response_fields": list(p.manifest["schema"]["properties"]),
+            "response_fields": list(p.manifest["schema"]["properties"]) if p.manifest else [],
+            "needs_owner_evidence": p.status == "clarify",
         }
         for path, p in allowed.items()
-        if p.manifest
     ]
     selection = generator.generate(
         "mapping", {"journeys": profile.model_dump()["journeys"], "operations": packets}, Mappings
@@ -146,14 +160,18 @@ def map_candidates(
         raise ValueError("Mapping must identify each supplied operation exactly once")
     result = []
     for p in proposals:
-        if not p.manifest:
+        if p.status == "excluded":
             result.append(p)
             continue
         m = choices[p.path]
+        if p.status == "clarify" and m.status != "clarify":
+            raise ValueError("Missing owner evidence cannot be resolved by inference")
+        if m.status == "clarify" and not m.reason.strip().endswith("?"):
+            raise ValueError("Clarification requires a question for the owner")
         manifest = None
         if m.status == "candidate":
             if (
-                m.journey is None
+                not p.manifest
                 or not 0 <= m.journey < len(profile.journeys)
                 or not m.fields
                 or not set(m.fields) <= p.manifest["schema"]["properties"].keys()

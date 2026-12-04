@@ -213,6 +213,7 @@ def approve(
     if not read_only_public_attestation or proposal.status != "candidate" or not proposal.manifest:
         raise ValueError("An owner-approved public read is required")
     manifest = proposal.manifest
-    if not fields or not set(fields) <= manifest["schema"]["properties"].keys():
+    proposed = set(manifest.get("proposed_fields", manifest["schema"]["properties"]))
+    if not fields or not set(fields) <= proposed & manifest["schema"]["properties"].keys():
         raise ValueError("Explicit field selection is required")
     return registry.publish(scope, manifest["name"], {**manifest, "fields": sorted(set(fields))})

@@ -271,3 +271,36 @@ def test_config_probe_skips_network_without_dedicated_key(monkeypatch):
 
     monkeypatch.delenv("BOTMERGE_GEMINI_API_KEY", raising=False)
     assert main() == 2
+
+
+@pytest.mark.parametrize(
+    "decision,reason,valid",
+    [
+        ("candidate", "Safe according to the model.", False),
+        ("excluded", "Irrelevant.", False),
+        ("clarify", "More information needed.", False),
+        ("clarify", "Which customer task uses this indicator?", True),
+    ],
+)
+def test_inference_cannot_clear_evidence_hold(fixture_page, spec, decision, reason, valid):
+    spec["paths"]["/count"]["get"]["description"] = ""
+    proposals = discover(fixture_page, "source", spec, semantic_review=True)
+    profile = Profile(journeys=[Journey(task="Count items", passage=0, quote="catalog")], gaps=[])
+    mapping = Mapping(path="/count", status=decision, reason=reason, journey=-1, fields=[])
+    generator = FixedOutput(Mappings(operations=[mapping]))
+    if valid:
+        (result,) = map_candidates(generator, profile, proposals, spec)
+        assert result.reason == reason and result.status == "clarify" and result.manifest is None
+    else:
+        with pytest.raises(ValueError):
+            map_candidates(generator, profile, proposals, spec)
+
+
+def test_owner_fields_cannot_expand_model_projection(registry, fixture_page, spec):
+    scope = Scope(uuid4(), uuid4())
+    registry.create(scope)
+    (candidate,) = discover(fixture_page, "demo", spec)
+    candidate.manifest["proposed_fields"] = ["total"]
+    with pytest.raises(ValueError):
+        approve(registry, scope, candidate, ["internal_note"], read_only_public_attestation=True)
+    assert registry.active(scope) == {}

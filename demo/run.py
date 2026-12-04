@@ -5,10 +5,12 @@ import asyncio
 import json
 import secrets
 import socket
+import sys
 import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from threading import Thread
+from time import perf_counter
 from uuid import UUID, uuid4
 
 import httpx
@@ -22,7 +24,7 @@ from botmerge.inference import Gemini, map_candidates, understand
 from botmerge.mcp_runtime import app_for
 from botmerge.policy import Denied, Registry, Scope
 from botmerge.transport import Origin, fetch
-from fixtures.commerce.business import seed, serve
+from fixtures.commerce.business import PUBLIC_READS, seed, serve
 
 
 @contextmanager
@@ -71,19 +73,33 @@ async def demonstration(root: Path, simulated: bool, live_model: bool = False) -
         "sources": [],
     }
     with ExitStack() as stack:
+        started = perf_counter()
         model = Gemini() if live_model else None
         if model:
             stack.callback(model.client.close)
+
+            def record_attempts(exc_type, exc, traceback):
+                if exc_type:
+                    print(
+                        json.dumps({"failed": exc_type.__name__, "attempts": model.usage}),
+                        file=sys.stderr,
+                    )
+
+            stack.push(record_attempts)
         pg = pgserver.get_server(root / "pgdata")
         stack.callback(pg.cleanup)
         registry = Registry(pg.get_uri())
         registry.initialize()
         registry.create(scope)
         origins = {}
+        receipts: dict[str, list[str]] = {}
         for source, initial in (("catalog", 12), ("warehouse", 7)):
             db = root / (source + ".db")
             seed(db, initial)
-            origins[scope, source] = Origin(stack.enter_context(serve(db, source, proof)), True)
+            receipts[source] = []
+            origins[scope, source] = Origin(
+                stack.enter_context(serve(db, source, proof, receipts[source])), True
+            )
         page = read_verified_fixture(origins[scope, "catalog"], proof)
         profile = understand(model, page) if model else None
         if profile:
@@ -98,7 +114,7 @@ async def demonstration(root: Path, simulated: bool, live_model: bool = False) -
         ):
             hello = await session.initialize()
             report["protocol"] = hello.protocolVersion
-            for source, field in (("catalog", "products"), ("warehouse", "available")):
+            for _, source in origins:
                 origin = origins[scope, source]
                 spec = json.loads(fetch(origin, "/openapi.json", "application/json"))
                 candidates = discover(page, source, spec, semantic_review=model is not None)
@@ -106,6 +122,7 @@ async def demonstration(root: Path, simulated: bool, live_model: bool = False) -
                     candidates = map_candidates(model, profile, candidates, spec)
                 item: dict = {
                     "source": source,
+                    "requests_received": receipts[source],
                     "decisions": [
                         {"path": p.path, "status": p.status, "reason": p.reason} for p in candidates
                     ],
@@ -127,14 +144,28 @@ async def demonstration(root: Path, simulated: bool, live_model: bool = False) -
                 for p in candidates:
                     if p.status != "candidate" or not p.manifest:
                         continue
-                    if model and field not in p.manifest.get("proposed_fields", []):
+                    approved_fields = PUBLIC_READS[source].get(p.path, set())
+                    fields = sorted(p.manifest.get("proposed_fields", approved_fields))
+                    if not fields or not set(fields) <= approved_fields:
+                        item.setdefault("denied_proposals", []).append(p.path)
                         continue
                     if not simulated:
                         print(json.dumps(item["decisions"], indent=2))
-                        print(f"Approve verified public GET {p.path} exposing only {field}?")
+                        print(f"Approve verified public GET {p.path} exposing {fields}?")
                         if input("Type APPROVE: ").strip() != "APPROVE":
                             continue
-                    grant = approve(registry, scope, p, [field], read_only_public_attestation=True)
+                    grant = approve(registry, scope, p, fields, read_only_public_attestation=True)
+                    item.setdefault("published", []).append(
+                        {
+                            "name": p.manifest["name"],
+                            "method": "GET",
+                            "path": p.path,
+                            "fields": fields,
+                            "journey": p.manifest.get("journey"),
+                            "profile_hash": p.manifest["profile_hash"],
+                            "spec_hash": p.manifest["spec_hash"],
+                        }
+                    )
                     item["tools"] = [t.name for t in (await session.list_tools()).tools]
 
                     item["live"] = await read_live(session, registry, scope, p.manifest["name"])
@@ -153,6 +184,7 @@ async def demonstration(root: Path, simulated: bool, live_model: bool = False) -
                             item["stale_release_denied"] = True
         if model:
             report["inference_usage"] = model.usage
+    report["elapsed_ms"] = round((perf_counter() - started) * 1000)
     return report
 
 

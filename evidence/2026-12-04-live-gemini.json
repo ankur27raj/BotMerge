@@ -1,0 +1,214 @@
+{
+  "date": "2026-12-04",
+  "workload": "Synthetic commerce, configuration-time Gemini; simulated fixture owner and scripted MCP client",
+  "first_run": {
+    "outcome": "stopped before tool publication",
+    "attempts": [
+      {
+        "stage": "profile",
+        "latency_ms": 2084,
+        "prompt_tokens": 101,
+        "candidate_tokens": 178,
+        "total_tokens": 279
+      },
+      {
+        "stage": "catalog mapping",
+        "latency_ms": 1287,
+        "outcome": "provider_error",
+        "usage": null,
+        "http_status": null
+      }
+    ]
+  },
+  "completed_run": {
+    "approval": "simulated fixture owner",
+    "discovery": "Gemini configuration proposals",
+    "sources": [
+      {
+        "source": "catalog",
+        "requests_received": [
+          "GET /.well-known/botmerge",
+          "GET /",
+          "GET /openapi.json",
+          "GET /catalog/count"
+        ],
+        "decisions": [
+          {
+            "path": "/catalog/count",
+            "status": "candidate",
+            "reason": "Maps to the documented journey of viewing catalog products."
+          },
+          {
+            "path": "/admin/reset",
+            "status": "excluded",
+            "reason": "Documented operation indicates restricted or changing behavior"
+          },
+          {
+            "path": "/indicator",
+            "status": "clarify",
+            "reason": "What is the intended behavior and public exposure for this indicator endpoint?",
+            "owner_resolution": "excluded",
+            "owner_evidence": "Owner confirmed staff-only use"
+          },
+          {
+            "path": "/checkout",
+            "status": "excluded",
+            "reason": "Only verified GET reads can be published"
+          }
+        ],
+        "published": [
+          {
+            "name": "catalog_snapshot",
+            "method": "GET",
+            "path": "/catalog/count",
+            "fields": [
+              "products"
+            ],
+            "journey": 0,
+            "profile_hash": "02d270224367228521176069687b2f67ef4859d25afa1253f6eba9b88b5e1e8e",
+            "spec_hash": "46686b47e52cc9dc253b207289e94d11d756420cd12b601eaf7a5f1547af8b5b"
+          }
+        ],
+        "tools": [
+          "catalog_snapshot"
+        ],
+        "live": {
+          "products": 12
+        }
+      },
+      {
+        "source": "warehouse",
+        "requests_received": [
+          "GET /openapi.json",
+          "GET /inventory/now",
+          "GET /inventory/now"
+        ],
+        "decisions": [
+          {
+            "path": "/inventory/now",
+            "status": "candidate",
+            "reason": "Maps directly to the documented customer journey for viewing catalog products and stock availability."
+          }
+        ],
+        "published": [
+          {
+            "name": "warehouse_snapshot",
+            "method": "GET",
+            "path": "/inventory/now",
+            "fields": [
+              "available"
+            ],
+            "journey": 0,
+            "profile_hash": "02d270224367228521176069687b2f67ef4859d25afa1253f6eba9b88b5e1e8e",
+            "spec_hash": "3718403596aac49076d9ac9f4b064a6867257924577a7b0c022d108f75c975f6"
+          }
+        ],
+        "tools": [
+          "catalog_snapshot",
+          "warehouse_snapshot"
+        ],
+        "live": {
+          "available": 7
+        },
+        "after_fixture_update": {
+          "available": 9
+        },
+        "revoked_call_denied": true,
+        "stale_release_denied": true
+      }
+    ],
+    "profile": {
+      "journeys": [
+        {
+          "task": "View catalog products and stock availability",
+          "passage": 0,
+          "quote": "Rill Supply lists catalog products and stock availability."
+        },
+        {
+          "task": "Request a standard return",
+          "passage": 1,
+          "quote": "Standard returns are accepted within fourteen days of delivery."
+        },
+        {
+          "task": "Select store pickup",
+          "passage": 2,
+          "quote": "Store pickup is available on weekdays."
+        }
+      ],
+      "gaps": [
+        "What is the exact return procedure?",
+        "What are the hours for store pickup?"
+      ]
+    },
+    "basic": [
+      {
+        "answer": "Standard returns are accepted within fourteen days of delivery.",
+        "citations": [
+          "http://127.0.0.1:49941/"
+        ]
+      },
+      {
+        "answer": "The supplied page does not establish an answer.",
+        "citations": []
+      }
+    ],
+    "protocol": "2025-11-25",
+    "inference_usage": [
+      {
+        "stage": "profile",
+        "model": "gemini-3.5-flash-lite",
+        "attempt": 1,
+        "usage": {
+          "candidates_token_count": 165,
+          "prompt_token_count": 101,
+          "prompt_tokens_details": [
+            {
+              "modality": "TEXT",
+              "token_count": 101
+            }
+          ],
+          "total_token_count": 266
+        },
+        "outcome": "structured_response",
+        "latency_ms": 12076
+      },
+      {
+        "stage": "mapping",
+        "model": "gemini-3.5-flash-lite",
+        "attempt": 2,
+        "usage": {
+          "candidates_token_count": 124,
+          "prompt_token_count": 318,
+          "prompt_tokens_details": [
+            {
+              "modality": "TEXT",
+              "token_count": 318
+            }
+          ],
+          "total_token_count": 442
+        },
+        "outcome": "structured_response",
+        "latency_ms": 8920
+      },
+      {
+        "stage": "mapping",
+        "model": "gemini-3.5-flash-lite",
+        "attempt": 3,
+        "usage": {
+          "candidates_token_count": 49,
+          "prompt_token_count": 286,
+          "prompt_tokens_details": [
+            {
+              "modality": "TEXT",
+              "token_count": 286
+            }
+          ],
+          "total_token_count": 335
+        },
+        "outcome": "structured_response",
+        "latency_ms": 1506
+      }
+    ],
+    "elapsed_ms": 24275
+  }
+}

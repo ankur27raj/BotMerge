@@ -40,8 +40,15 @@ def seed(db: Path, value: int):
         conn.execute("INSERT OR REPLACE INTO snapshot VALUES (1,?)", (value,))
 
 
+# Synthetic owner's independent authorization policy. Never sent to inference.
+PUBLIC_READS = {
+    "catalog": {"/catalog/count": {"products"}},
+    "warehouse": {"/inventory/now": {"available"}},
+}
+
+
 @contextmanager
-def serve(db: Path, source: str, proof: bytes):
+def serve(db: Path, source: str, proof: bytes, receipts: list[str] | None = None):
     catalog = source == "catalog"
     path, field = ("/catalog/count", "products") if catalog else ("/inventory/now", "available")
     summary = "Count catalog products" if catalog else "Read stock availability"
@@ -72,6 +79,8 @@ def serve(db: Path, source: str, proof: bytes):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             target = urlsplit(self.path).path
+            if receipts is not None:
+                receipts.append(self.command + " " + target)
             if target == "/.well-known/botmerge":
                 body, mime = proof, "text/plain"
             elif target == "/":

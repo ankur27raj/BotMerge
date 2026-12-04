@@ -28,7 +28,7 @@ uv run --frozen python -m demo.probe
 uv run --frozen python -m demo.run --gemini
 ~~~
 
-The probe requests model metadata, one synthetic structured generation and one embedding. The live demo separately permits at most three generation attempts for one evidenced domain profile and two mapping steps. A missing setting, access failure or invalid model output stops live evaluation. The demo records usage when the provider reports it. The CLI review restricts published fields to the synthetic fixture owner's exposure contract. Runtime questions and tool choices in this checkpoint are scripted.
+The probe requests model metadata, one synthetic structured generation and one embedding. The live demo separately permits at most three generation attempts for one evidenced domain profile and two mapping steps. A missing setting, access failure or invalid model output stops live evaluation. The demo records per-attempt latency and provider-reported token usage. Live mapping proposes relevant operations, exposed fields and owner questions. Deterministic exclusions and the fixture owner's independent publication policy remain in force. See the [measured live checkpoint](evidence/03-build.md#live-gemini-checkpoint-on-4-december-2026). The CLI review restricts published fields to the synthetic fixture owner's exposure contract. Runtime questions and tool choices in this checkpoint are scripted.
 
 ## Verification
 
