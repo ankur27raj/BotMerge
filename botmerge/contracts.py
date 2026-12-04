@@ -178,7 +178,7 @@ def response_fields(spec, schema):
     return leaves
 
 
-def compile_read(spec, origin: Origin, path, item, op, source):
+def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None):
     hosts = op.get("servers", item.get("servers", spec.get("servers", [])))
     if hosts and not any(h.get("url", "").rstrip("/") == origin.url.rstrip("/") for h in hosts):
         raise ValueError("No declared server matches the authorized origin")
@@ -197,7 +197,23 @@ def compile_read(spec, origin: Origin, path, item, op, source):
                 return False
         return True
 
-    if (security and not any(managed_header(entry) for entry in security)) or op.get("requestBody"):
+    binding = None
+    if delegated and delegated["origin"] == origin.url and delegated["path"] == path:
+        scheme = delegated["scheme"]
+        definition = deref(
+            spec, spec.get("components", {}).get("securitySchemes", {}).get(scheme, {})
+        )
+        if (
+            security == [{scheme: []}]
+            and definition.get("type") == "http"
+            and str(definition.get("scheme", "")).lower() == "bearer"
+        ):
+            binding = delegated
+        else:
+            raise ValueError("Delegated policy differs from declared security")
+    if (
+        security and binding is None and not any(managed_header(entry) for entry in security)
+    ) or op.get("requestBody"):
         raise ValueError("Requires a protected credential or body")
     if not re.fullmatch(r"/[A-Za-z0-9_/{},.~-]*", path) or "//" in path:
         raise ValueError("Invalid path")
@@ -235,6 +251,8 @@ def compile_read(spec, origin: Origin, path, item, op, source):
     if not mime:
         raise ValueError("Unsupported response media type")
     leaves = response_fields(spec, content[mime]["schema"])
+    if binding:
+        leaves = {k: v for k, v in leaves.items() if k in binding["fields"]}
     if not leaves:
         raise ValueError("No supported response fields")
     opid = op.get("operationId") or "read_" + hashlib.sha256(path.encode()).hexdigest()[:12]
@@ -248,6 +266,7 @@ def compile_read(spec, origin: Origin, path, item, op, source):
     }
     Draft202012Validator.check_schema(inputs)
     return {
+        **({"delegated": binding} if binding else {}),
         "source": source,
         "name": source + "_" + opid,
         "path": path,

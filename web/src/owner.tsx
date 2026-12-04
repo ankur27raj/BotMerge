@@ -327,7 +327,7 @@ function ProposalCard({
           />
           I have business authority for this API origin. I confirm this
           read-only operation and every listed response field can be exposed to
-          the public.
+          {p.delegated ? " the authenticated record owner." : " the public."}
         </label>
       )}
       {p.active && (

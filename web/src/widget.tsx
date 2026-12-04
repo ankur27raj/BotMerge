@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { api, textError, webLink } from "./api";
+import { HostBinding } from "./host-binding";
 import { Alert, Brand } from "./common";
 
 interface Reply {
@@ -20,6 +27,13 @@ export function Chat({ botId }: { botId: string }) {
   const [pending, setPending] = useState(false);
   const [token, setToken] = useState("");
   const waiting = useRef(false);
+  const identity = useRef(0);
+  const changedIdentity = useCallback(() => {
+    identity.current++;
+    setMessages([]);
+    setQuestion("");
+    setError("");
+  }, []);
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -57,6 +71,7 @@ export function Chat({ botId }: { botId: string }) {
     e.preventDefault();
     const value = question.trim();
     if (!value || !token || waiting.current) return;
+    const originalIdentity = identity.current;
     waiting.current = true;
     setPending(true);
     setError("");
@@ -68,6 +83,7 @@ export function Chat({ botId }: { botId: string }) {
         { question: value },
         token,
       );
+      if (identity.current !== originalIdentity) return;
       setMessages((old) => [
         ...old,
         {
@@ -78,6 +94,7 @@ export function Chat({ botId }: { botId: string }) {
         },
       ]);
     } catch (err) {
+      if (identity.current !== originalIdentity) return;
       setError(textError(err));
       setQuestion(value);
     } finally {
@@ -91,6 +108,11 @@ export function Chat({ botId }: { botId: string }) {
         <Brand />
         <span>Customer chat</span>
       </header>
+      <HostBinding
+        bot={botId}
+        token={token}
+        changedIdentity={changedIdentity}
+      />
       <div
         className="chat-body"
         role="log"

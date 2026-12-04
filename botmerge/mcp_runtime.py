@@ -1,4 +1,4 @@
-"""Private MCP integration server. The first slice accepts public-read manifests only."""
+"""Private MCP gateway for approved public and identity-bound reads."""
 
 import asyncio
 import json
@@ -13,8 +13,8 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .contracts import build_target, project
-from .policy import Denied, Registry, Scope, ViewerAccess
-from .transport import Origin, fetch
+from .policy import Denied, Registry, Scope, TurnAccess
+from .transport import FetchDenied, Origin, fetch
 
 
 def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], Origin]):
@@ -32,6 +32,10 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
     @server.list_tools()
     async def list_tools():
         entries = await asyncio.to_thread(registry.active, current())
+        req = server.request_context.request
+        viewer = req.state.viewer_access if req else None
+        bindings = req.state.bindings if req else {}
+        current_bindings = registry.broker.snapshot(viewer) if viewer else {}
         return [
             types.Tool(
                 name=name,
@@ -41,7 +45,9 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
                     {"type": "object", "properties": {}, "additionalProperties": False},
                 ),
             )
-            for name, (_, config) in entries.items()
+            for name, (grant, config) in entries.items()
+            if not config.get("delegated")
+            or (grant in bindings and bindings[grant] == current_bindings.get(grant))
         ]
 
     @server.call_tool(validate_input=False)
@@ -62,22 +68,51 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             origin = origins[scope, cfg["source"]]
             if cfg.get("origin", origin.url) != origin.url:
                 raise Denied()
+            delegated = cfg.get("delegated")
+            if delegated and (
+                viewer is None
+                or cfg["origin"] != delegated["origin"]
+                or cfg["path"] != delegated["path"]
+                or not set(cfg["fields"]) <= set(delegated["fields"])
+                or not registry.broker.available(viewer, grant)
+            ):
+                raise Denied()
+            binding = request.state.bindings.get(grant) if delegated else None
+            if delegated and binding != registry.broker.binding(viewer, grant):
+                raise Denied("Host binding changed before dispatch")
             data = fetch(
                 origin,
                 build_target(cfg, arguments),
                 cfg.get("media_type", "application/json"),
+                bearer=(lambda: registry.broker.credential(viewer, grant, binding))
+                if delegated
+                else None,
                 admit=lambda send: registry.admit(scope, grant, send, viewer=viewer),
             )
             payload = json.loads(data)
             filtered = project(cfg, payload)
-            return {"data": filtered, "grant": str(grant)}
+            if delegated and registry.broker.credential(viewer, grant, binding) in json.dumps(
+                filtered
+            ):
+                raise Denied("Credential-bearing response")
+            return {
+                "data": filtered,
+                "grant": str(grant),
+                **({"binding": binding} if delegated else {}),
+            }
 
         try:
             return await asyncio.to_thread(execute)
-        except Exception:  # noqa: BLE001 -- redact errors at the MCP disclosure boundary
+        except Exception as exc:  # noqa: BLE001 -- redact errors at the MCP disclosure boundary
             # Upstream response text and credential-bearing exceptions must stay internal.
             return types.CallToolResult(
                 isError=True,
+                structuredContent={
+                    "code": "access_denied"
+                    if isinstance(exc, Denied)
+                    or (isinstance(exc, FetchDenied) and exc.status in (401, 403))
+                    else "unavailable"
+                },
                 content=[types.TextContent(type="text", text="Tool unavailable or unauthorized")],
             )
 
@@ -88,9 +123,12 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             if not owner_scope or headers.get("origin"):
                 await Response(status_code=403)(scope, receive, send)
                 return
-            viewer = owner_scope if isinstance(owner_scope, ViewerAccess) else None
+            turn = owner_scope if isinstance(owner_scope, TurnAccess) else None
+            viewer = turn.viewer if turn else None
             scope.setdefault("state", {}).update(
-                bot_scope=viewer.scope if viewer else owner_scope, viewer_access=viewer
+                bot_scope=viewer.scope if viewer else owner_scope,
+                viewer_access=viewer,
+                bindings=turn.bindings if turn else {},
             )
             await manager.handle_request(scope, receive, send)
 

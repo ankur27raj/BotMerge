@@ -92,6 +92,7 @@ function RegisterSource({
   const [choice, setChoice] = useState("");
   const [source, setSource] = useState("");
   const [origin, setOrigin] = useState("");
+  const [validation, setValidation] = useState<File | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -114,11 +115,14 @@ function RegisterSource({
       if (file.size > 1024 * 1024)
         throw new Error("The OpenAPI document must be 1 MiB or smaller.");
       const spec = await file.text();
+      if (validation && validation.size > 6000)
+        throw new Error("Validation receipt exceeds 6 KB.");
       await api("/v1/sources", {
         website,
         source: source.trim(),
         origin: origin.trim(),
         spec,
+        ...(validation ? { validation: (await validation.text()).trim() } : {}),
         authorized,
       });
       await registered();
@@ -127,6 +131,7 @@ function RegisterSource({
       setSource("");
       setOrigin("");
       setFile(null);
+      setValidation(null);
       setAuthorized(false);
     } catch (err) {
       setError(textError(err));
@@ -188,6 +193,17 @@ function RegisterSource({
               disabled={busy}
               onChange={(e) => {
                 setFile(e.target.files?.[0] ?? null);
+                setAuthorized(false);
+              }}
+            />
+          </label>
+          <label>
+            Signed two-user validation receipt (protected test reads only)
+            <input
+              type="file"
+              disabled={busy}
+              onChange={(e) => {
+                setValidation(e.target.files?.[0] ?? null);
                 setAuthorized(false);
               }}
             />

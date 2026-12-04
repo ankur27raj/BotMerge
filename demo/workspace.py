@@ -9,6 +9,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import uvicorn
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pgserver import initdb, pg_ctl  # type: ignore[attr-defined]  # generated binary wrappers
 from pgserver.utils import PostmasterInfo
 from psycopg.conninfo import make_conninfo
@@ -78,6 +79,8 @@ def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=Tru
     proof = private_value(root / "site-challenge").encode()
     with ExitStack() as stack:
         registry = Registry(stack.enter_context(local_postgres(root)))
+        if authority := os.getenv("BOTMERGE_VALIDATOR_PUBLIC_KEY"):
+            registry.broker.validator = Ed25519PublicKey.from_public_bytes(bytes.fromhex(authority))
         sources = {}
         for offset, (key, initial) in enumerate((("catalog", 12), ("warehouse", 7)), 1):
             db = root / (key + ".db")

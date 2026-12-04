@@ -22,12 +22,27 @@ class ViewerAccess:
     revision: int
 
 
+@dataclass(frozen=True)
+class TurnAccess:
+    viewer: ViewerAccess
+    bindings: dict[UUID, str]
+
+
+@dataclass(frozen=True)
+class DelegatedRelease:
+    grant: UUID
+    binding: str
+
+
 class Denied(Exception):
     pass
 
 
 class Registry:
     def __init__(self, dsn: str):
+        from .bridge import CredentialBroker
+
+        self.broker = CredentialBroker()
         self.dsn = dsn
 
     def initialize(self) -> None:

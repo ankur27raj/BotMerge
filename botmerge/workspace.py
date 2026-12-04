@@ -41,6 +41,7 @@ class Source:
     spec_path: str
     public_reads: dict[str, set[str]] | None
     spec: dict | None = None
+    delegated: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -177,25 +178,31 @@ class Workspace:
                 if url not in sites:
                     sites[url] = Site(self.public_origin(url), row["challenge"].encode(), {})
             for row in db.execute(
-                "SELECT website,name,origin,spec FROM bm_source WHERE tenant=%s", (tenant,)
+                "SELECT website,name,origin,spec,delegated FROM bm_source WHERE tenant=%s",
+                (tenant,),
             ):
                 site = sites.get(row["website"])
                 if site:
                     site.sources[row["name"]] = Source(
-                        self.public_origin(row["origin"]), "", None, row["spec"]
+                        self.public_origin(row["origin"]), "", None, row["spec"], row["delegated"]
                     )
         return sites
 
-    def register_source(self, tenant, website, name, address, original, actor):
+    def register_source(self, tenant, website, name, address, original, actor, validation=None):
         site = self.sites_for(tenant).get(website)
         if not site or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name) or name in site.sources:
             raise Conflict("Choose a verified site and a new source identifier")
         origin = self.public_origin(address)
         spec = parse_spec(original)
+        delegated = (
+            self.registry.broker.policy(validation, tenant, website, name, origin.url, original)
+            if validation
+            else None
+        )
         with self.connect() as db:
             row = db.execute(
-                """INSERT INTO bm_source(tenant,website,name,origin,original,digest,spec,actor)
-              VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING name""",
+                """INSERT INTO bm_source(tenant,website,name,origin,original,digest,spec,actor,delegated)
+              VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING name""",
                 (
                     tenant,
                     website,
@@ -205,6 +212,7 @@ class Workspace:
                     hashlib.sha256(original.encode()).hexdigest(),
                     Jsonb(spec),
                     actor,
+                    Jsonb(delegated) if delegated else None,
                 ),
             ).fetchone()
             if not row:
@@ -388,6 +396,7 @@ class Workspace:
                     spec,
                     semantic_review=True,
                     registered_origin=source.origin if source.spec else None,
+                    delegated=source.delegated,
                 )
                 with self.inference(scope) as generator:
                     options = map_candidates(
@@ -537,6 +546,8 @@ class Workspace:
                     if policy is not None and not set(fields) <= policy.get(p["path"], set()):
                         raise Conflict("Source policy changed; review required")
                     config = approved_config(proposal, fields, True)
+                    if config.get("delegated") and config["delegated"]["expires"] <= time.time():
+                        raise Conflict("Identity validation has expired")
                     config["origin"] = (
                         self.sites_for(scope.tenant)[row["website"]].sources[p["source"]].origin.url
                     )

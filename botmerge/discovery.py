@@ -94,6 +94,7 @@ def discover(
     *,
     semantic_review: bool = False,
     registered_origin: Origin | None = None,
+    delegated: dict | None = None,
 ) -> list[Proposal]:
     """Deterministic baseline. A proposal is evidence for owner review only."""
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", source):
@@ -146,7 +147,9 @@ def discover(
                 continue
             if registered_origin is not None:
                 try:
-                    manifest = compile_read(spec, registered_origin, path, item, op, source)
+                    manifest = compile_read(
+                        spec, registered_origin, path, item, op, source, delegated=delegated
+                    )
                 except (KeyError, TypeError, ValueError, StopIteration):
                     result.append(excluded("Unsupported request or response contract"))
                     continue

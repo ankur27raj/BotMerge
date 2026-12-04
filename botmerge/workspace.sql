@@ -48,3 +48,4 @@ CREATE TABLE IF NOT EXISTS bm_source (
 );
 ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
 ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS documents jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE bm_source ADD COLUMN IF NOT EXISTS delegated jsonb;

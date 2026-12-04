@@ -624,3 +624,12 @@ fieldset {
 .unpublish {
   margin-left: 0.5rem;
 }
+.host-binding {
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 1rem;
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+.host-binding summary { cursor: pointer; }
+.host-binding form { display: grid; gap: 0.5rem; padding: 0.5rem 0; }
+.host-binding button { margin-top: 0.4rem; }

@@ -10,6 +10,7 @@ from google.adk.agents.run_config import RunConfig
 from google.adk.models import Gemini as AdkModel
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
+from google.adk.telemetry.context import ContentCapturingMode, TelemetryConfig
 from google.adk.workflow import START, Workflow
 from google.genai import types
 
@@ -97,7 +98,14 @@ class AdkGeneration(Gemini):
                 new_message=types.Content(
                     role="user", parts=[types.Part.from_text(text=json.dumps(payload))]
                 ),
-                run_config=RunConfig(max_llm_calls=1),
+                run_config=RunConfig(
+                    max_llm_calls=1,
+                    telemetry=TelemetryConfig(
+                        capture_message_content=ContentCapturingMode.NO_CONTENT,
+                        adk_experimental_telemetry_opt_in=False,
+                        experimental_features_opt_in=frozenset(),
+                    ),
+                ),
             ):
                 if event.usage_metadata:
                     receipt["usage"] = event.usage_metadata.model_dump(exclude_none=True)
@@ -117,6 +125,7 @@ class AdkGeneration(Gemini):
             if isinstance(exc, Denied):
                 receipt["category"] = {
                     "Read unavailable": "upstream_read",
+                    "API authorization denied": "upstream_denial",
                     "Argument was not supplied by the visitor": "argument_evidence",
                     "Unknown parameter": "unknown_parameter",
                     "Turn limit reached": "turn_limit",
@@ -128,6 +137,9 @@ class AdkGeneration(Gemini):
             code = getattr(exc, "code", None)
             if isinstance(code, int):
                 receipt["http_status"] = code
+            if isinstance(exc, Denied) and str(exc) == "API authorization denied":
+                receipt["outcome"] = "access_denied"
+                raise Denied("Access denied") from None
             raise ValueError("Agent invocation unavailable") from None
         finally:
             receipt["latency_ms"] = round((perf_counter() - start) * 1000)

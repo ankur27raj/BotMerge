@@ -66,8 +66,9 @@ def fetch(
     *,
     admit: Callable[[Callable[[], None]], None] | None = None,
     max_bytes: int = 131072,
+    bearer: Callable[[], str] | None = None,
 ) -> bytes:
-    """No credentials, redirects, proxies or compression in this first public-read slice."""
+    """Resolve an optional scoped bearer only at the admitted GET handoff."""
     check_path(path)
     u = urlsplit(origin.url)
     host = u.hostname
@@ -100,6 +101,7 @@ def fetch(
                     "GET",
                     path,
                     headers={
+                        **({"Authorization": "Bearer " + bearer()} if bearer else {}),
                         "Accept": media_type,
                         "Accept-Encoding": "identity",
                         "User-Agent": "BotMerge/0.1 (synthetic hackathon integration)",

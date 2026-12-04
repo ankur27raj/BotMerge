@@ -15,7 +15,7 @@ from sqlalchemy import URL
 from .discovery import words
 from .inference import PROMPTS
 from .knowledge import relevant
-from .policy import Denied, ViewerAccess
+from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
 
 _TERM = re.compile(r"(?<![\w.-])-?\d{1,5}(?:\.\d{1,6})?(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*")
 
@@ -99,7 +99,14 @@ class Runtime:
         self, workspace, scope, page, publication, question, url, credentials, origins, viewer
     ):
         revision = publication["revision"]
-        entries = workspace.registry.active(scope)
+        all_entries = workspace.registry.active(scope)
+        access = ViewerAccess(scope, bytes.fromhex(viewer), revision)
+        bindings = workspace.registry.broker.snapshot(access)
+        entries = {
+            name: (grant, cfg)
+            for name, (grant, cfg) in all_entries.items()
+            if not cfg.get("delegated") or grant in bindings
+        }
         selected = relevant(page, question)
         vocabulary = set(page.index or {}) or words(" ".join(page.passages))
         vocabulary |= words(
@@ -135,7 +142,7 @@ class Runtime:
             ],
             "evidence": [{"id": i, "text": page.passages[i]} for i in selected],
         }
-        grant = None
+        grant: UUID | DelegatedRelease | None = None
         used: set[str] = set()
         citations = []
         answers = []
@@ -173,11 +180,17 @@ class Runtime:
             tool_context.actions.skip_summarization = True
             if tool.name in entries:
                 if tool_response.get("isError") or not tool_response.get("structuredContent"):
+                    if (tool_response.get("structuredContent") or {}).get(
+                        "code"
+                    ) == "access_denied":
+                        raise Denied("API authorization denied")
                     raise Denied("Read unavailable")
                 data = tool_response["structuredContent"]
                 grant = UUID(data["grant"])
                 if grant != entries[tool.name][0]:
                     raise Denied("Grant changed")
+                if entries[tool.name][1].get("delegated"):
+                    grant = DelegatedRelease(grant, data["binding"])
                 citations.append(tool.name)
                 cfg = entries[tool.name][1]
                 if cfg.get("attribution"):
@@ -193,9 +206,9 @@ class Runtime:
             return {"completed": True}
 
         async with self.lock:
-            toolset = await self.tools(workspace, scope, revision, entries, url, origins)
+            toolset = await self.tools(workspace, scope, revision, all_entries, url, origins)
         generation = hashlib.sha256(
-            repr([(name, str(g)) for name, (g, _) in entries.items()]).encode()
+            repr([(name, str(g), bindings.get(g)) for name, (g, _) in entries.items()]).encode()
         ).hexdigest()[:16]
         conversation = (
             self.sessions,
@@ -209,7 +222,7 @@ class Runtime:
                     workspace.invite_key, ("private-mcp-v1|" + conversation[2]).encode(), "sha256"
                 ).hex()
             )
-            credentials[auth] = ViewerAccess(scope, bytes.fromhex(viewer), revision)
+            credentials[auth] = TurnAccess(access, bindings)
             self.headers[conversation[2]] = auth
             try:
                 with workspace.inference(scope) as generator:

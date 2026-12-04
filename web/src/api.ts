@@ -22,6 +22,7 @@ export interface Proposal {
   fields: string[];
   inputs?: { name: string; location: string; required: boolean }[];
   auth?: string[];
+  delegated?: boolean;
   description: string;
   decision: "approved" | "rejected" | null;
   method: string;
@@ -61,13 +62,10 @@ export async function api<T>(
     method: body === undefined ? "GET" : "POST",
     credentials: token ? "omit" : "same-origin",
     cache: "no-store",
-    headers:
-      body === undefined
-        ? undefined
-        : {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: "Bearer " + token } : {}),
-          },
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const payload = await response.json().catch(() => null);

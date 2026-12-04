@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Literal
@@ -13,13 +14,14 @@ from uuid import UUID
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers, MutableHeaders
 
 from .chat import answer
-from .policy import Denied, Scope
+from .policy import DelegatedRelease, Denied, Scope, ViewerAccess
 from .workspace import Conflict, Missing, Workspace
 
 
@@ -41,6 +43,7 @@ class Website(Input):
 
 
 class SourceRegistration(Website):
+    validation: str | None = Field(default=None, max_length=6000)
     source: str = Field(max_length=32)
     origin: str = Field(max_length=300)
     spec: str = Field(max_length=1048576)
@@ -80,6 +83,21 @@ class Admission(Input):
     invite: str | None = Field(default=None, max_length=240)
 
 
+class Binding(Input):
+    grant: str = Field(min_length=36, max_length=36)
+
+
+class HostBinding(Binding):
+    assertion: str = Field(max_length=3000)
+    access_token: str = Field(max_length=3000)
+
+
+class HostCallback(Input):
+    nonce: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
+    assertion: str = Field(max_length=3000)
+    access_token: str = Field(max_length=3000)
+
+
 class Message(Input):
     question: str = Field(min_length=1, max_length=500)
 
@@ -95,8 +113,14 @@ class BrowserBoundary:
         if headers.get("host") != urlsplit(self.base).netloc:
             return await Response(status_code=403)(scope, receive, send)
         if scope["method"] == "POST":
+            host_callback = scope["path"] == "/v1/bridge/bindings"
+            caller_allowed = (
+                "origin" not in headers and "cookie" not in headers
+                if host_callback
+                else headers.get("origin") == self.base
+            )
             if (
-                headers.get("origin") != self.base
+                not caller_allowed
                 or headers.get("content-type", "").split(";")[0] != "application/json"
             ):
                 return await Response(status_code=403)(scope, receive, send)
@@ -147,13 +171,26 @@ class PublishedAnswer(JSONResponse):
                  AND s.digest=%s AND s.expires_at>now() FOR SHARE OF s""",
                 (ctx.tenant, ctx.bot, self.revision, self.session),
             )
-            allowed = await current.fetchone()
+            allowed = bool(await current.fetchone())
             if allowed and self.grant:
+                dependency = self.grant if isinstance(self.grant, DelegatedRelease) else None
+                grant_id = dependency.grant if dependency else self.grant
                 current = await db.execute(
-                    "SELECT 1 FROM bm_grant WHERE tenant=%s AND bot=%s AND id=%s AND active",
-                    (ctx.tenant, ctx.bot, self.grant),
+                    "SELECT config ? 'delegated' FROM bm_grant WHERE tenant=%s AND bot=%s AND id=%s AND active",
+                    (ctx.tenant, ctx.bot, grant_id),
                 )
-                allowed = await current.fetchone()
+                active = await current.fetchone()
+                allowed = bool(active)
+                if active and active[0]:
+                    access = ViewerAccess(ctx, self.session, self.revision)
+                    try:
+                        allowed = (
+                            dependency is not None
+                            and self.workspace.registry.broker.binding(access, grant_id)
+                            == dependency.binding
+                        )
+                    except Denied:
+                        allowed = False
             if not allowed:
                 return await JSONResponse(
                     {"detail": "Publication or access changed"}, status_code=409
@@ -215,6 +252,7 @@ def make_dashboard(
     async def conflict(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(RequestValidationError)
     @app.exception_handler(ValueError)
     async def invalid(request, exc):
         return JSONResponse({"detail": "Invalid request or review decision"}, status_code=422)
@@ -295,6 +333,7 @@ def make_dashboard(
                         "fields": m.get("proposed_fields", []),
                         "description": m.get("description")
                         or p.get("inventory", {}).get("description", ""),
+                        "delegated": bool(m.get("delegated")),
                         "inputs": p.get("inventory", {}).get("inputs", []),
                         "auth": p.get("inventory", {}).get("auth", []),
                         "method": p["method"],
@@ -332,7 +371,13 @@ def make_dashboard(
     @app.post("/v1/sources")
     def register(body: SourceRegistration, user=require_owner):
         return workspace.register_source(
-            user["tenant"], body.website, body.source, body.origin, body.spec, user["name"]
+            user["tenant"],
+            body.website,
+            body.source,
+            body.origin,
+            body.spec,
+            user["name"],
+            body.validation,
         )
 
     @app.post("/v1/bots", status_code=201)
@@ -402,6 +447,85 @@ def make_dashboard(
     @app.post("/v1/widget/{bot}/sessions")
     def admission(bot: UUID, body: Admission, request: Request):
         return {"token": workspace.admit_viewer(bot, body.invite, request.cookies.get(cookie, ""))}
+
+    def current_viewer(bot, request):
+        auth = request.headers.get("authorization", "")
+        if not auth.startswith("Bearer "):
+            raise Denied()
+        token = auth[7:]
+        scope = workspace.viewer(bot, token)
+        return ViewerAccess(
+            scope, workspace.digest(token), workspace.publication(scope)["revision"]
+        )
+
+    @app.get("/v1/widget/{bot}/connections")
+    def connections(bot: UUID, request: Request):
+        access = current_viewer(bot, request)
+        return [
+            {
+                "grant": str(grant),
+                "source": cfg["source"],
+                "website": cfg["delegated"]["website"],
+                "connected": workspace.registry.broker.available(access, grant),
+                "expires_at": workspace.registry.broker.expires_at(access, grant),
+            }
+            for grant, cfg in workspace.registry.active(access.scope).values()
+            if cfg.get("delegated")
+        ]
+
+    def binding_policy(bot, request, reference):
+        access = current_viewer(bot, request)
+        grant = UUID(reference)
+        for current, cfg in workspace.registry.active(access.scope).values():
+            if current == grant and cfg.get("delegated"):
+                return access, grant, cfg["delegated"]
+        raise Denied()
+
+    @app.post("/v1/widget/{bot}/challenge")
+    def challenge(bot: UUID, body: Binding, request: Request):
+        access, grant, _ = binding_policy(bot, request, body.grant)
+        return {"nonce": workspace.registry.broker.challenge(access, grant)}
+
+    @app.post("/v1/widget/{bot}/bind")
+    def bind(bot: UUID, body: HostBinding, request: Request):
+        access, grant, policy = binding_policy(bot, request, body.grant)
+        workspace.registry.admit(
+            access.scope,
+            grant,
+            lambda: workspace.registry.broker.bind(
+                access, grant, policy, body.assertion, body.access_token
+            ),
+            viewer=access,
+        )
+        return {"connected": True}
+
+    @app.post("/v1/bridge/bindings")
+    def host_callback(body: HostCallback):
+        access, grant = workspace.registry.broker.pending(body.nonce)
+        for current, cfg in workspace.registry.active(access.scope).values():
+            if current == grant and cfg.get("delegated"):
+                workspace.registry.admit(
+                    access.scope,
+                    grant,
+                    partial(
+                        workspace.registry.broker.bind,
+                        access,
+                        grant,
+                        cfg["delegated"],
+                        body.assertion,
+                        body.access_token,
+                    ),
+                    viewer=access,
+                )
+                return {"connected": True}
+        raise Denied()
+
+    @app.post("/v1/widget/{bot}/disconnect")
+    def disconnect(bot: UUID, body: Binding, request: Request):
+        access, grant, _ = binding_policy(bot, request, body.grant)
+        with workspace.registry.guard(access.scope):
+            workspace.registry.broker.disconnect(access, grant)
+        return {"connected": False}
 
     @app.post("/v1/widget/{bot}/messages")
     async def message(bot: UUID, body: Message, request: Request):
