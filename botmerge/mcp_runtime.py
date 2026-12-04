@@ -13,13 +13,11 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .contracts import build_target, project
-from .policy import Denied, Registry, Scope
+from .policy import Denied, Registry, Scope, ViewerAccess
 from .transport import Origin, fetch
 
 
-def app_for(
-    registry: Registry, tenants: dict[str, Scope], origins: dict[tuple[Scope, str], Origin]
-):
+def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], Origin]):
     server = Server("botmerge")
     manager = StreamableHTTPSessionManager(
         app=server, json_response=True, stateless=True, max_request_body_size=16384
@@ -49,6 +47,10 @@ def app_for(
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict):
         scope = current()
+        request = server.request_context.request
+        if request is None:
+            raise Denied("Missing authenticated request")
+        viewer = request.state.viewer_access
 
         def execute():
             entry = registry.active(scope).get(name)
@@ -64,7 +66,7 @@ def app_for(
                 origin,
                 build_target(cfg, arguments),
                 cfg.get("media_type", "application/json"),
-                admit=lambda send: registry.admit(scope, grant, send),
+                admit=lambda send: registry.admit(scope, grant, send, viewer=viewer),
             )
             payload = json.loads(data)
             filtered = project(cfg, payload)
@@ -86,7 +88,10 @@ def app_for(
             if not owner_scope or headers.get("origin"):
                 await Response(status_code=403)(scope, receive, send)
                 return
-            scope.setdefault("state", {})["bot_scope"] = owner_scope
+            viewer = owner_scope if isinstance(owner_scope, ViewerAccess) else None
+            scope.setdefault("state", {}).update(
+                bot_scope=viewer.scope if viewer else owner_scope, viewer_access=viewer
+            )
             await manager.handle_request(scope, receive, send)
 
     @asynccontextmanager

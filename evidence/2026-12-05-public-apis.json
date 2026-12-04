@@ -152,6 +152,30 @@
         "outcome": "response",
         "latency_ms": 8853,
         "tokens": 1351
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 2356,
+        "tokens": 1348
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 9937,
+        "tokens": 1351
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 5423,
+        "tokens": 1310
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 6358,
+        "tokens": 1310
       }
     ]
   ],
@@ -165,8 +189,8 @@
       "reported_tokens": 3666
     },
     "chat": {
-      "attempts": 10,
-      "reported_tokens": 12757
+      "attempts": 14,
+      "reported_tokens": 18076
     }
   }
 }

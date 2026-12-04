@@ -371,3 +371,30 @@ def test_owner_verified_site_and_original_source_are_tenant_scoped(setup, monkey
     assert address not in w.sites_for(other)
     with pytest.raises(Conflict):
         w.register_source(other, address, "imported", address, original, actor)
+
+
+def test_dispatch_is_bound_to_active_viewer_and_publication(setup):
+    from botmerge.policy import ViewerAccess
+
+    w, _, actor, tenant, owner = setup
+    scope = w.create(tenant, "Session scope", next(iter(w.sites)), [], actor)
+    assert w.work_one() and w.work_one()
+    w.change(scope, w.get(scope)["revision"], actor, "publish")
+    revision = w.publication(scope)["revision"]
+    token = w.admit_viewer(scope.bot, None, owner)
+    viewer = ViewerAccess(scope, w.digest(token), revision)
+    grant = w.registry.publish(scope, "read", {"fields": ["count"]})
+    calls = []
+    w.registry.admit(scope, grant, lambda: calls.append(True), viewer=viewer)
+    for wrong in (
+        ViewerAccess(scope, bytes(32), revision),
+        ViewerAccess(scope, viewer.viewer_digest, revision + 1),
+        ViewerAccess(Scope(uuid4(), scope.bot), viewer.viewer_digest, revision),
+    ):
+        with pytest.raises(Denied):
+            w.registry.admit(scope, grant, lambda: calls.append(True), viewer=wrong)
+    with w.connect() as db:
+        db.execute("update bm_viewer set expires_at=now() where digest=%s", (viewer.viewer_digest,))
+    with pytest.raises(Denied):
+        w.registry.admit(scope, grant, lambda: calls.append(True), viewer=viewer)
+    assert calls == [True]

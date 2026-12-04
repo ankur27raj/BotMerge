@@ -15,6 +15,13 @@ class Scope:
     bot: UUID
 
 
+@dataclass(frozen=True)
+class ViewerAccess:
+    scope: Scope
+    viewer_digest: bytes
+    revision: int
+
+
 class Denied(Exception):
     pass
 
@@ -87,13 +94,30 @@ class Registry:
             )
             return {name: (grant, config) for name, grant, config in rows}
 
-    def admit(self, scope: Scope, grant: UUID, handoff: Callable[[], None]) -> None:
+    def admit(
+        self,
+        scope: Scope,
+        grant: UUID,
+        handoff: Callable[[], None],
+        *,
+        viewer: ViewerAccess | None = None,
+    ) -> None:
         with self.guard(scope) as db:
             allowed = db.execute(
                 """SELECT 1 FROM bm_grant WHERE tenant=%s AND bot=%s
                 AND id=%s AND active""",
                 (scope.tenant, scope.bot, grant),
             ).fetchone()
+            if viewer is not None and (
+                viewer.scope != scope
+                or not db.execute(
+                    """SELECT 1 FROM bm_viewer v JOIN bm_workspace w USING(tenant,bot)
+                    WHERE v.tenant=%s AND v.bot=%s AND v.digest=%s AND
+                    v.expires_at>clock_timestamp() AND w.published_revision=%s FOR SHARE OF v""",
+                    (scope.tenant, scope.bot, viewer.viewer_digest, viewer.revision),
+                ).fetchone()
+            ):
+                raise Denied("Viewer authorization withdrawn")
             if not allowed:
                 raise Denied("Authorization withdrawn")
             handoff()

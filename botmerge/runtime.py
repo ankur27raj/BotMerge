@@ -2,8 +2,8 @@
 
 import asyncio
 import hashlib
+import hmac
 import re
-import secrets
 from contextlib import asynccontextmanager
 from uuid import UUID
 
@@ -15,7 +15,7 @@ from sqlalchemy import URL
 from .discovery import words
 from .inference import PROMPTS
 from .knowledge import relevant
-from .policy import Denied
+from .policy import Denied, ViewerAccess
 
 _TERM = re.compile(r"(?<![\w.-])-?\d{1,5}(?:\.\d{1,6})?(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*")
 
@@ -47,6 +47,7 @@ class Runtime:
         self.bots = {}
         self.lock = asyncio.Lock()
         self.inflight = set()
+        self.headers: dict[str, str] = {}
         db = {k: str(v) for k, v in conninfo_to_dict(dsn).items() if v is not None}
         url = URL.create(
             "postgresql+psycopg",
@@ -68,21 +69,18 @@ class Runtime:
             self.inflight.discard(viewer)
 
     async def close(self):
-        for _, toolset, token, credentials in self.bots.values():
-            credentials.pop(token, None)
+        for _, toolset in self.bots.values():
             await toolset.close()
         self.bots.clear()
         await self.sessions.close()
 
-    async def tools(self, workspace, scope, revision, entries, url, credentials, origins):
+    async def tools(self, workspace, scope, revision, entries, url, origins):
         key = (revision, tuple((name, str(grant)) for name, (grant, _) in entries.items()))
         previous = self.bots.get(scope)
         if previous and previous[0] == key:
             return previous[1]
         if previous:
-            credentials.pop(previous[2], None)
             await previous[1].close()
-        auth = "Bearer " + secrets.token_urlsafe(32)
         for _, cfg in entries.values():
             if "origin" in cfg:
                 origins[scope, cfg["source"]] = workspace.public_origin(cfg["origin"])
@@ -91,11 +89,10 @@ class Runtime:
                 origins[scope, cfg["source"]] = site.sources[cfg["source"]].origin
         toolset = McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=url),
-            header_provider=lambda context: {"Authorization": auth},
+            header_provider=lambda context: {"Authorization": self.headers[context.session.id]},
             tool_list_cache_ttl_seconds=300,
         )
-        credentials[auth] = scope
-        self.bots[scope] = (key, toolset, auth, credentials)
+        self.bots[scope] = (key, toolset)
         return toolset
 
     async def answer(
@@ -196,9 +193,7 @@ class Runtime:
             return {"completed": True}
 
         async with self.lock:
-            toolset = await self.tools(
-                workspace, scope, revision, entries, url, credentials, origins
-            )
+            toolset = await self.tools(workspace, scope, revision, entries, url, origins)
         generation = hashlib.sha256(
             repr([(name, str(g)) for name, (g, _) in entries.items()]).encode()
         ).hexdigest()[:16]
@@ -208,16 +203,28 @@ class Runtime:
             f"{viewer}_{revision}_{generation}",
         )
         async with self.turn(viewer):
-            with workspace.inference(scope) as generator:
-                await generator.run(
-                    "chat",
-                    packet,
-                    (PROMPTS / "chat.txt").read_text(),
-                    tools=[toolset, cite, clarify],
-                    conversation=conversation,
-                    before_tool=before,
-                    after_tool=after,
-                )
+            auth = (
+                "Bearer "
+                + hmac.digest(
+                    workspace.invite_key, ("private-mcp-v1|" + conversation[2]).encode(), "sha256"
+                ).hex()
+            )
+            credentials[auth] = ViewerAccess(scope, bytes.fromhex(viewer), revision)
+            self.headers[conversation[2]] = auth
+            try:
+                with workspace.inference(scope) as generator:
+                    await generator.run(
+                        "chat",
+                        packet,
+                        (PROMPTS / "chat.txt").read_text(),
+                        tools=[toolset, cite, clarify],
+                        conversation=conversation,
+                        before_tool=before,
+                        after_tool=after,
+                    )
+            finally:
+                self.headers.pop(conversation[2], None)
+                credentials.pop(auth, None)
         if answers:
             result.update(
                 kind="live" if grant else "static", answer=" ".join(answers), citations=citations
