@@ -1,0 +1,22 @@
+{
+  "passages": [
+    "Standard returns are accepted within fourteen days of delivery.",
+    "Opened refill packs are excluded from the standard returns policy.",
+    "Curbside collection closes at five in the afternoon on Fridays.",
+    "A replacement for a damaged parcel requires a photograph of the outer packaging.",
+    "An invoice can be requested from the accounts team after payment settles.",
+    "Oversized items travel by freight and cannot use express delivery.",
+    "Gift vouchers expire twelve months after purchase.",
+    "The counter is closed on Sundays except for prepaid collection appointments."
+  ],
+  "cases": [
+    ["What is the standard returns deadline?", 0],
+    ["Can opened refill packs be returned?", 1],
+    ["When does Friday curbside collection close?", 2],
+    ["My shipment arrived broken. What proof do you need?", 3],
+    ["Who can provide a receipt after I pay?", 4],
+    ["Can a large item arrive overnight?", 5],
+    ["How long is a gift voucher valid?", 6],
+    ["Can I visit the counter on Sunday without an appointment?", 7]
+  ]
+}

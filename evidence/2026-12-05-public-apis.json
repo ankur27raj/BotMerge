@@ -1,0 +1,172 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "unit": "application inference attempt",
+  "runs": [
+    [
+      {
+        "stage": "profile",
+        "outcome": "provider_error",
+        "http_status": 503,
+        "error_type": "ServerError",
+        "latency_ms": 1902,
+        "tokens": null
+      },
+      {
+        "stage": "profile",
+        "outcome": "response",
+        "latency_ms": 9342,
+        "tokens": 396
+      },
+      {
+        "stage": "mapping",
+        "outcome": "provider_error",
+        "http_status": 503,
+        "error_type": "ServerError",
+        "latency_ms": 2219,
+        "tokens": null
+      },
+      {
+        "stage": "mapping",
+        "outcome": "response",
+        "latency_ms": 9332,
+        "tokens": 1521
+      },
+      {
+        "stage": "mapping",
+        "outcome": "provider_error",
+        "http_status": 503,
+        "error_type": "ServerError",
+        "latency_ms": 2544,
+        "tokens": null
+      },
+      {
+        "stage": "mapping",
+        "outcome": "provider_error",
+        "http_status": 503,
+        "error_type": "ServerError",
+        "latency_ms": 2096,
+        "tokens": null
+      }
+    ],
+    [
+      {
+        "stage": "profile",
+        "outcome": "response",
+        "latency_ms": 1858,
+        "tokens": 513
+      },
+      {
+        "stage": "mapping",
+        "outcome": "provider_error",
+        "http_status": 400,
+        "error_type": "ClientError",
+        "latency_ms": 4911,
+        "tokens": null
+      }
+    ],
+    [
+      {
+        "stage": "profile",
+        "outcome": "response",
+        "latency_ms": 10495,
+        "tokens": 483
+      },
+      {
+        "stage": "mapping",
+        "outcome": "provider_error",
+        "http_status": 503,
+        "error_type": "ServerError",
+        "latency_ms": 2204,
+        "tokens": null
+      },
+      {
+        "stage": "mapping",
+        "outcome": "response",
+        "latency_ms": 8933,
+        "tokens": 774
+      },
+      {
+        "stage": "mapping",
+        "outcome": "response",
+        "latency_ms": 8903,
+        "tokens": 1371
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 2252,
+        "tokens": 1282
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 3917,
+        "tokens": 1286
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 8126,
+        "tokens": 1240
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 9809,
+        "tokens": 1241
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 1811,
+        "tokens": 1297
+      },
+      {
+        "stage": "chat",
+        "outcome": "provider_error",
+        "error_type": "Denied",
+        "latency_ms": 920,
+        "tokens": 1271
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 9550,
+        "tokens": 1259
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 1978,
+        "tokens": 1259
+      },
+      {
+        "stage": "chat",
+        "outcome": "provider_error",
+        "error_type": "Denied",
+        "latency_ms": 7721,
+        "tokens": 1271
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 8853,
+        "tokens": 1351
+      }
+    ]
+  ],
+  "totals": {
+    "profile": {
+      "attempts": 4,
+      "reported_tokens": 1392
+    },
+    "mapping": {
+      "attempts": 8,
+      "reported_tokens": 3666
+    },
+    "chat": {
+      "attempts": 10,
+      "reported_tokens": 12757
+    }
+  }
+}
