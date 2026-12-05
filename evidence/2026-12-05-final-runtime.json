@@ -1,0 +1,182 @@
+{
+  "dataset_sha256": "6e94edc022a44275ab31cf87de12996b4100f3eca018fc6eaf59ccde114428fd",
+  "mode": "scripted ADK",
+  "cases": [
+    {
+      "case": "combined",
+      "phase": "cold first",
+      "status": 200,
+      "kind": "combined",
+      "passed": true,
+      "citations": 2,
+      "ms": 87.4
+    },
+    {
+      "case": "exception",
+      "phase": "cold subsequent",
+      "status": 200,
+      "kind": "static",
+      "passed": true,
+      "citations": 1,
+      "ms": 35.33
+    },
+    {
+      "case": "combined",
+      "phase": "warm first",
+      "status": 200,
+      "kind": "combined",
+      "passed": true,
+      "citations": 2,
+      "ms": 55.84
+    },
+    {
+      "case": "known",
+      "phase": "warm subsequent",
+      "status": 200,
+      "kind": "static",
+      "passed": true,
+      "citations": 1,
+      "ms": 43.06
+    },
+    {
+      "case": "conflict",
+      "phase": "warm subsequent",
+      "status": 200,
+      "kind": "abstain",
+      "passed": true,
+      "citations": 2,
+      "ms": 13.07
+    },
+    {
+      "case": "unsupported",
+      "phase": "warm subsequent",
+      "status": 200,
+      "kind": "abstain",
+      "passed": true,
+      "citations": 0,
+      "ms": 30.02
+    },
+    {
+      "case": "qualitative",
+      "phase": "warm subsequent",
+      "status": 200,
+      "kind": "abstain",
+      "passed": true,
+      "citations": 2,
+      "ms": 12.51
+    }
+  ],
+  "session_ms": [
+    2.11,
+    5.9
+  ],
+  "model_packets": [
+    {
+      "passages": 3,
+      "passage_characters": 154,
+      "input_messages": 1
+    },
+    {
+      "passages": 2,
+      "passage_characters": 171,
+      "input_messages": 1
+    },
+    {
+      "passages": 3,
+      "passage_characters": 154,
+      "input_messages": 1
+    },
+    {
+      "passages": 3,
+      "passage_characters": 127,
+      "input_messages": 1
+    },
+    {
+      "passages": 1,
+      "passage_characters": 38,
+      "input_messages": 1
+    },
+    {
+      "passages": 3,
+      "passage_characters": 127,
+      "input_messages": 1
+    },
+    {
+      "passages": 3,
+      "passage_characters": 154,
+      "input_messages": 1
+    }
+  ],
+  "admission_model_calls": 0,
+  "published_passages": 17,
+  "same_context": true,
+  "same_toolset": true,
+  "context_cache_misses": 1,
+  "manifest_cache_misses": 1,
+  "adk_sessions": 2,
+  "rate_limit": {
+    "http": 429,
+    "retry_after_seconds": 60
+  },
+  "inflight": {
+    "combined_status": 409,
+    "combined_citations": 0,
+    "independent_static_ok": true
+  },
+  "attempts": [
+    {
+      "stage": "profile",
+      "outcome": "response",
+      "latency_ms": 17,
+      "tokens": null
+    },
+    {
+      "stage": "mapping",
+      "outcome": "response",
+      "latency_ms": 3,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 67,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 13,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 26,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 14,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 9,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 38,
+      "tokens": null
+    },
+    {
+      "stage": "chat",
+      "outcome": "response",
+      "latency_ms": 25,
+      "tokens": null
+    }
+  ]
+}

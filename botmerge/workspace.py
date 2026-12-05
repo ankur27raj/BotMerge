@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from uuid import UUID, uuid4
 
 import psycopg
@@ -70,6 +71,7 @@ class Workspace:
         self.sites = sites
         self.generator = generator
         self._published = lru_cache(maxsize=64)(self._read_publication)
+        self._publication_lock = Lock()
 
     def connect(self):
         return psycopg.connect(self.registry.dsn, row_factory=dict_row)
@@ -918,7 +920,8 @@ class Workspace:
             ).fetchone()
         if not row or not row["published_revision"]:
             raise Missing("Chatbot has no active publication")
-        return self._published(scope, row["published_revision"])
+        with self._publication_lock:
+            return self._published(scope, row["published_revision"])
 
     def _read_publication(self, scope, revision):
         with self.connect() as db:
@@ -929,10 +932,16 @@ class Workspace:
             ).fetchone()
         if not row:
             raise Missing("Chatbot has no active publication")
-        from .knowledge import index_passages
+        from .knowledge import conflicting_claims, index_passages
 
-        page = Page(**row["snapshot"]["page"])
-        if page.index is None:
-            page = Page(**{**row["snapshot"]["page"], "index": index_passages(page.passages)})
-        row["page"] = page
+        stored = row["snapshot"]["page"]
+        prepared = dict(stored)
+        if stored.get("index") is None:
+            prepared["index"] = index_passages(
+                stored["passages"], row["snapshot"]["profile"].get("facts", [])
+            )
+        if "conflicts" not in stored:
+            citations = stored.get("citations") or [stored["url"]] * len(stored["passages"])
+            prepared["conflicts"] = conflicting_claims(stored["passages"], citations)
+        row["page"] = Page(**prepared)
         return row

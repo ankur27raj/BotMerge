@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
+from threading import Lock
 from uuid import UUID, uuid4
 
 import psycopg
@@ -48,6 +49,7 @@ class Registry:
         self.services = ServiceOAuth()
         self.dsn = dsn
         self._manifests = lru_cache(maxsize=128)(self._read_manifests)
+        self._manifest_lock = Lock()
 
     def initialize(self) -> None:
         with psycopg.connect(self.dsn) as db:
@@ -122,7 +124,8 @@ class Registry:
                     (scope.tenant, scope.bot),
                 )
             )
-        return self._manifests(scope, ids)
+        with self._manifest_lock:
+            return self._manifests(scope, ids)
 
     def _read_manifests(self, scope, ids):
         with psycopg.connect(self.dsn) as db:

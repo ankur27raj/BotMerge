@@ -24,7 +24,7 @@ def choose(workspace, scope, page, tools, question):
     selected, conflicts = knowledge_selection(page, question)
     if conflicts:
         return Route(kind="abstain", reference="")
-    index = page.index or index_passages(page.passages)
+    index = page.index if page.index is not None else index_passages(page.passages)
     query = words(question)
     tool_terms = words(" ".join(t.description or "" for t in tools))
     keywords = sorted(w for w in query if w in index or w in tool_terms)

@@ -592,3 +592,57 @@ def test_knowledge_refresh_publish_and_rollback_through_widget(tmp_path, monkeyp
         assert all(
             "collection.txt" not in p["source"] for p in client.get(path + "/knowledge").json()
         )
+
+
+def test_concurrent_legacy_publication_preparation_is_shared(setup, monkeypatch):
+    import base64
+    from threading import Barrier
+    from time import sleep
+
+    from botmerge import knowledge
+
+    w, _, actor, tenant, _ = setup
+    docs = [
+        {
+            "name": f"policy-{i}.txt",
+            "content": base64.b64encode(f"Locker reservations last {i} hours.".encode()).decode(),
+        }
+        for i in (24, 72)
+    ]
+    scope = w.create(
+        tenant, "Backdated publication", next(iter(w.sites)), [], actor, documents=docs
+    )
+    while w.get(scope)["stage"] in {"queued", "understanding"}:
+        assert w.work_one()
+    assert w.get(scope)["stage"] == "review"
+    w.change(scope, w.get(scope)["revision"], actor, "publish")
+    with w.connect() as db:
+        db.execute(
+            """UPDATE bm_publication SET snapshot=snapshot #- '{page,conflicts}' #- '{page,index}'
+                   WHERE tenant=%s AND bot=%s""",
+            (tenant, scope.bot),
+        )
+    original = knowledge.index_passages
+    builds = []
+
+    def build(*args):
+        builds.append(1)
+        sleep(0.03)
+        return original(*args)
+
+    monkeypatch.setattr(knowledge, "index_passages", build)
+    gate = Barrier(4)
+
+    def load(_):
+        gate.wait(timeout=5)
+        return w.publication(scope), w.registry.shared_tools(scope)
+
+    with ThreadPoolExecutor(max_workers=4) as threads:
+        results = list(threads.map(load, range(4)))
+    assert all(bundle is results[0][0] and tools is results[0][1] for bundle, tools in results)
+    page = results[0][0]["page"]
+    ids, conflicts = knowledge.knowledge_selection(page, "How long do locker reservations last?")
+    assert not ids and len(conflicts) == 2 and builds == [1]
+    from dataclasses import replace
+
+    assert knowledge.relevant(replace(page, index={}), "locker") == [] and builds == [1]

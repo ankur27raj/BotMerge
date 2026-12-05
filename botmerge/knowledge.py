@@ -216,7 +216,7 @@ def knowledge_selection(page, question):
 
 
 def relevant(page, question, limit=3):
-    index = page.index or index_passages(page.passages)
+    index = page.index if page.index is not None else index_passages(page.passages)
     scores: dict[int, float] = {}
     for term in sorted(words(question)):
         matches = index.get(term, [])
