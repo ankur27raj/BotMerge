@@ -2,6 +2,8 @@
 
 BotMerge discovers customer-facing capabilities from a verified website and authorized API documentation. The local workspace connects a React owner dashboard and an embedded chat widget to PostgreSQL, Gemini and a private MCP gateway.
 
+For a personal walkthrough with dashboard URLs, synthetic inputs, expected answers and usage accounting, see the [manual acceptance guide](docs/MANUAL_ACCEPTANCE.md).
+
 ## Run the owner dashboard
 
 Use Python 3.12, uv and Node 22.12 or later. Supply `BOTMERGE_GEMINI_API_KEY` in the launch environment from the dedicated billing-disabled project. The local workspace uses `gemini-3.5-flash-lite` by default.
