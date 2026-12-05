@@ -114,3 +114,7 @@ Browser-enabled pytest passed 47/47 in 18.68 s. The frozen Python environment, f
 
 
 The final browser-enabled run passed all 47 tests in 19.53 s against the completed frontend build. At a 375 px viewport Chrome opened a fresh protected widget invitation, connected and disconnected a synthetic account, and verified the assertion and token were absent from the URL, rendered text and browser storage. The gateway regression also denied a stale turn before upstream dispatch after an identity switch. The first combined rerun had overlapped a frontend rebuild and one dashboard test saw its output directory mid-replacement. Building first and running the suite afterward resolved that verification failure.
+
+### Generic service OAuth · 5 December 2026
+
+Two concurrent real MCP calls shared one client-credentials exchange. A synthetic issuer validated Basic client authentication, resource and exact scope. One 401 triggered one refresh, expiry and mounted-secret rotation each minted a new token, and a 403 triggered no retry. Removing the mount denied the next invocation before the resource received a GET. Total four token exchanges and seven authenticated resource GETs. All issued values stayed in the private fixture. The compiled manifest contained no client secret. The complete browser-enabled suite passed 48/48 in 21.15 s. No external inference requests were used.

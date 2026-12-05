@@ -176,11 +176,16 @@ class PublishedAnswer(JSONResponse):
                 dependency = self.grant if isinstance(self.grant, DelegatedRelease) else None
                 grant_id = dependency.grant if dependency else self.grant
                 current = await db.execute(
-                    "SELECT config ? 'delegated' FROM bm_grant WHERE tenant=%s AND bot=%s AND id=%s AND active",
+                    "SELECT config ? 'delegated',config->'service' FROM bm_grant WHERE tenant=%s AND bot=%s AND id=%s AND active",
                     (ctx.tenant, ctx.bot, grant_id),
                 )
                 active = await current.fetchone()
                 allowed = bool(active)
+                if active and active[1]:
+                    try:
+                        self.workspace.registry.services.current(active[1])
+                    except Denied:
+                        allowed = False
                 if active and active[0]:
                     access = ViewerAccess(ctx, self.session, self.revision)
                     try:
@@ -299,6 +304,7 @@ def make_dashboard(
     def me(user=require_owner):
         return {
             "owner": user["name"],
+            "tenant": str(user["tenant"]),
             "sites": [
                 {"url": s.origin.url, "sources": list(s.sources)}
                 for s in workspace.sites_for(user["tenant"]).values()

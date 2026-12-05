@@ -397,6 +397,9 @@ class Workspace:
                     semantic_review=True,
                     registered_origin=source.origin if source.spec else None,
                     delegated=source.delegated,
+                    service=self.registry.services.policy(scope.tenant, row["website"], name)
+                    if source.spec
+                    else None,
                 )
                 with self.inference(scope) as generator:
                     options = map_candidates(
@@ -546,6 +549,8 @@ class Workspace:
                     if policy is not None and not set(fields) <= policy.get(p["path"], set()):
                         raise Conflict("Source policy changed; review required")
                     config = approved_config(proposal, fields, True)
+                    if config.get("service"):
+                        self.registry.services.current(config["service"])
                     if config.get("delegated") and config["delegated"]["expires"] <= time.time():
                         raise Conflict("Identity validation has expired")
                     config["origin"] = (

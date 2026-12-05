@@ -69,6 +69,33 @@ def fetch(
     bearer: Callable[[], str] | None = None,
 ) -> bytes:
     """Resolve an optional scoped bearer only at the admitted GET handoff."""
+    return _request(
+        origin,
+        path,
+        media_type,
+        admit,
+        max_bytes,
+        lambda: ("GET", None, {"Authorization": "Bearer " + bearer()} if bearer else {}),
+    )
+
+
+def exchange_token(origin, path, form, authorization, admit):
+    """The sole outbound POST is the fixed OAuth protocol exchange inside the gateway."""
+    return _request(
+        origin,
+        path,
+        "application/json",
+        admit,
+        16384,
+        lambda: (
+            "POST",
+            form,
+            {"Authorization": authorization, "Content-Type": "application/x-www-form-urlencoded"},
+        ),
+    )
+
+
+def _request(origin, path, media_type, admit, max_bytes, request):
     check_path(path)
     u = urlsplit(origin.url)
     host = u.hostname
@@ -97,11 +124,13 @@ def fetch(
             )
 
             def send() -> None:
+                method, body, headers = request()
                 conn.request(
-                    "GET",
+                    method,
                     path,
+                    body=body,
                     headers={
-                        **({"Authorization": "Bearer " + bearer()} if bearer else {}),
+                        **headers,
                         "Accept": media_type,
                         "Accept-Encoding": "identity",
                         "User-Agent": "BotMerge/0.1 (synthetic hackathon integration)",

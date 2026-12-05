@@ -80,17 +80,47 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             binding = request.state.bindings.get(grant) if delegated else None
             if delegated and binding != registry.broker.binding(viewer, grant):
                 raise Denied("Host binding changed before dispatch")
-            data = fetch(
-                origin,
-                build_target(cfg, arguments),
-                cfg.get("media_type", "application/json"),
-                bearer=(lambda: registry.broker.credential(viewer, grant, binding))
-                if delegated
-                else None,
-                admit=lambda send: registry.admit(scope, grant, send, viewer=viewer),
-            )
+            target = build_target(cfg, arguments)
+
+            def admit(send):
+                registry.admit(scope, grant, send, viewer=viewer)
+
+            service = cfg.get("service")
+            token = None
+            if service:
+                if (
+                    delegated
+                    or service["origin"] != origin.url
+                    or cfg["path"] not in service["operations"]
+                    or not set(cfg["fields"]) <= set(service["operations"][cfg["path"]])
+                ):
+                    raise Denied()
+                token = registry.services.token(service, origin, admit)
+
+            def read():
+                return fetch(
+                    origin,
+                    target,
+                    cfg.get("media_type", "application/json"),
+                    bearer=(lambda: registry.broker.credential(viewer, grant, binding))
+                    if delegated
+                    else (lambda: registry.services.credential(service, token))
+                    if service
+                    else None,
+                    admit=admit,
+                )
+
+            try:
+                data = read()
+            except FetchDenied as exc:
+                if not service or exc.status != 401:
+                    raise
+                token = registry.services.token(service, origin, admit, rejected=token)
+                data = read()
             payload = json.loads(data)
             filtered = project(cfg, payload)
+            if token is not None and token in json.dumps(filtered):
+                raise Denied("Credential-bearing response")
             if delegated and registry.broker.credential(viewer, grant, binding) in json.dumps(
                 filtered
             ):

@@ -41,8 +41,10 @@ class Denied(Exception):
 class Registry:
     def __init__(self, dsn: str):
         from .bridge import CredentialBroker
+        from .service_oauth import ServiceOAuth
 
         self.broker = CredentialBroker()
+        self.services = ServiceOAuth()
         self.dsn = dsn
 
     def initialize(self) -> None:

@@ -178,7 +178,7 @@ def response_fields(spec, schema):
     return leaves
 
 
-def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None):
+def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None, service=None):
     hosts = op.get("servers", item.get("servers", spec.get("servers", [])))
     if hosts and not any(h.get("url", "").rstrip("/") == origin.url.rstrip("/") for h in hosts):
         raise ValueError("No declared server matches the authorized origin")
@@ -197,6 +197,26 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
                 return False
         return True
 
+    service_auth = None
+    if service and path in service["operations"]:
+        name = service["scheme"]
+        definition = deref(
+            spec, spec.get("components", {}).get("securitySchemes", {}).get(name, {})
+        )
+        flow = definition.get("flows", {}).get("clientCredentials", {})
+        if (
+            origin.url != service["origin"]
+            or definition.get("type") != "oauth2"
+            or flow.get("tokenUrl") != service["token_url"]
+            or len(security) != 1
+            or set(security[0]) != {name}
+            or set(security[0][name]) != set(service["scopes"])
+            or not set(service["scopes"]) <= set(flow.get("scopes", {}))
+            or delegated
+            and delegated["path"] == path
+        ):
+            raise ValueError("Service policy differs from documented OAuth flow")
+        service_auth = service
     binding = None
     if delegated and delegated["origin"] == origin.url and delegated["path"] == path:
         scheme = delegated["scheme"]
@@ -212,7 +232,10 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
         else:
             raise ValueError("Delegated policy differs from declared security")
     if (
-        security and binding is None and not any(managed_header(entry) for entry in security)
+        security
+        and service_auth is None
+        and binding is None
+        and not any(managed_header(entry) for entry in security)
     ) or op.get("requestBody"):
         raise ValueError("Requires a protected credential or body")
     if not re.fullmatch(r"/[A-Za-z0-9_/{},.~-]*", path) or "//" in path:
@@ -251,6 +274,8 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
     if not mime:
         raise ValueError("Unsupported response media type")
     leaves = response_fields(spec, content[mime]["schema"])
+    if service_auth:
+        leaves = {k: v for k, v in leaves.items() if k in service_auth["operations"][path]}
     if binding:
         leaves = {k: v for k, v in leaves.items() if k in binding["fields"]}
     if not leaves:
@@ -266,6 +291,7 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
     }
     Draft202012Validator.check_schema(inputs)
     return {
+        **({"service": service_auth} if service_auth else {}),
         **({"delegated": binding} if binding else {}),
         "source": source,
         "name": source + "_" + opid,
