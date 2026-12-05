@@ -23,7 +23,7 @@ Open [the local owner dashboard](http://127.0.0.1:8790/). On first launch the se
 
 The service binds to loopback. All business API calls use approved GETs through MCP. **Connections** accepts an HTTPS site, a one-time website control challenge and original OpenAPI 3.0/3.1 JSON or YAML (up to 1 MiB). Register an exact API origin and attest separately to the right to integrate it. Use **New chatbot** to select registered sources, add a description and upload up to three synthetic TXT, PDF or DOCX files (512 KiB each). Sign-in and a fresh site proof are required for owner onboarding. The gateway admits public reads with supported scalar path/query parameters, bounded JSON responses and reviewed output fields. It supplies its own identification header. Request bodies and unsupported credentials stay unavailable. Validated synthetic delegated reads use the separate host-binding flow below. The compatibility CLI still supports the original parameterless fixtures.
 
-Runtime reuses the published profile, lexical index and current tools across admitted sessions. Each turn supplies selected source passages and bounded, permitted terms to Gemini. The dashboard caps model reservations at 60 per local database per provider day and widget requests at 10 per minute across the process.
+Runtime reuses the published profile, lexical index and current tools across admitted sessions. Each turn supplies selected source passages and bounded, permitted terms to Gemini. The dashboard caps model reservations at 60 per local database per provider day and widget requests at 6 per viewer, 8 per tenant and 10 globally per rolling minute across processes sharing the database.
 
 ## Run the demonstration
 
@@ -107,3 +107,7 @@ The source's unmodified OAuth2 clientCredentials declaration must match the pinn
 In **Connections**, select the verified site and enter the identifier of an imported source. Upload the replacement original and use **Update version**. The server checks the expected version and records the original bytes of the preceding revision. A changed operation loses its active grant immediately. Unchanged operations continue to serve while the owner reviews the new mapping. Changes to shared components, security requirements or the origin conservatively withdraw all affected source grants. Failed parsing leaves both the draft and publication intact.
 
 The chatbot publication panel lists historical versions. Restoring creates a new publication revision, preserves the current draft, and retains only grant IDs that are both active and present in the chosen snapshot. Older snapshots without grant identities restore knowledge only. **Active tool grants** lets an owner withdraw a live grant while discovery is running.
+
+## Verify the release gates locally
+
+Run `uv run --frozen python -m demo.release_check --data /tmp/botmerge-release-01` with a fresh private directory after building the frontend. The default exercises actual HTTP, ADK, PostgreSQL and MCP with scripted model outputs, including recovery after a 60-second rate window. The redacted JSON records admission, turns, packet sizes, cache reuse and guarded release. Add `--live` with the dedicated billing-disabled credential for fresh Gemini receipts on the same knowledge and tool cases.

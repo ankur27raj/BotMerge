@@ -22,7 +22,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from .chat import answer
 from .policy import DelegatedRelease, Denied, Scope, ViewerAccess
-from .workspace import Conflict, Missing, Workspace
+from .workspace import Conflict, Missing, RateLimited, Workspace
 
 
 class Input(BaseModel):
@@ -222,7 +222,6 @@ def make_dashboard(
 ):
     cookie = "bm_owner_session"
     login_failures: deque[float] = deque()
-    chat_times: deque[float] = deque()
 
     async def worker(stop):
         while not stop.is_set():
@@ -576,23 +575,22 @@ def make_dashboard(
         token = authorization[7:]
         scope = workspace.viewer(bot, token)
         workspace.publication(scope)
-        now = monotonic()
-        while chat_times and chat_times[0] < now - 60:
-            chat_times.popleft()
-        if len(chat_times) >= 10:
-            raise HTTPException(429, "Chat is busy. Try again in a minute.")
-        chat_times.append(now)
         try:
-            data, revision, grant = await answer(
-                workspace,
-                scope,
-                body.question,
-                mcp_url,
-                credentials,
-                origins,
-                workspace.digest(token).hex(),
-            )
-            return PublishedAnswer(data, workspace, scope, revision, grant, token)
+            with workspace.chat_turn(scope, workspace.digest(token)):
+                data, revision, grant = await answer(
+                    workspace,
+                    scope,
+                    body.question,
+                    mcp_url,
+                    credentials,
+                    origins,
+                    workspace.digest(token).hex(),
+                )
+                return PublishedAnswer(data, workspace, scope, revision, grant, token)
+        except RateLimited:
+            raise HTTPException(
+                429, "Chat limit reached. Try again in one minute.", headers={"Retry-After": "60"}
+            ) from None
         except (Missing, Conflict, Denied):
             raise
         except Exception:  # noqa: BLE001 -- SDK details can include sensitive request data

@@ -55,3 +55,7 @@ CREATE TABLE IF NOT EXISTS bm_source_history (
     origin text NOT NULL, original text NOT NULL, digest text NOT NULL, actor text NOT NULL,
     delegated jsonb, authorized_at timestamptz NOT NULL, PRIMARY KEY(tenant,website,name,version)
 );
+CREATE TABLE IF NOT EXISTS bm_chat_admission (
+    tenant uuid NOT NULL, viewer bytea NOT NULL, admitted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS bm_chat_admission_window ON bm_chat_admission(admitted_at);

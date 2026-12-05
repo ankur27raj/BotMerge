@@ -271,3 +271,41 @@ def test_ordered_parameter_evidence_handles_punctuation():
     )
     assert terms == ["latitude", "42.5", "longitude", "-12.4", "BBB"]
     assert supplied == {"42.5", "-12.4", "BBB"}
+
+
+def test_prioritize_authoritative_claim_but_keep_applicable_exception():
+    from botmerge.knowledge import conflicting_claims, knowledge_selection
+
+    passages = (
+        "Reservations last 20 days.",
+        "Reservations last 10 days.",
+        "Reservations last 3 days during festivals.",
+    )
+    citations = ("https://example.invalid/", "Document · contract", "Document · exceptions")
+    page = Page(
+        "Site",
+        passages,
+        "",
+        "digest",
+        citations,
+        index_passages(passages),
+        conflicting_claims(passages, citations),
+    )
+    selected, conflicts = knowledge_selection(
+        page, "How many days do reservations last during festivals?"
+    )
+    assert not conflicts and 1 in selected and 2 in selected and 0 not in selected
+    docs = ("Document · A", "Document · B", "Document · C")
+    page = Page(
+        "Site",
+        passages,
+        "",
+        "digest",
+        docs,
+        index_passages(passages),
+        conflicting_claims(passages, docs),
+    )
+    assert knowledge_selection(page, "How long do reservations last?") == (
+        [],
+        ["Document · A", "Document · B"],
+    )

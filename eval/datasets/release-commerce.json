@@ -1,0 +1,68 @@
+{
+  "documents": {
+    "service-policies.txt": [
+      "Weekend collection closes at noon on Saturday.",
+      "Standard orders have a fourteen-day return window. Personalized orders are final sale except when damaged on arrival.",
+      "The locker reservation lasts 24 hours after confirmation.",
+      "Invoices are available after payment settles.",
+      "Damaged parcels require a photograph of the packaging.",
+      "Heavy items travel by freight.",
+      "Bicycle storage is available overnight."
+    ],
+    "service-bulletin.txt": [
+      "The locker reservation lasts 72 hours after confirmation.",
+      "Express shipping is unavailable for oversized furniture.",
+      "Gift wrapping uses recycled paper.",
+      "Counter pickup requires the original reference.",
+      "Gift vouchers expire a year after issuance.",
+      "Customers can request a count of catalog products.",
+      "Bicycle storage is not available overnight."
+    ]
+  },
+  "cases": [
+    {
+      "id": "combined",
+      "question": "How many catalog products are there and when does weekend collection close?",
+      "requires": [
+        "12",
+        "noon"
+      ],
+      "kind": "combined"
+    },
+    {
+      "id": "exception",
+      "question": "Can a personalized order be returned if damaged on arrival?",
+      "requires": [
+        "except",
+        "damaged"
+      ],
+      "kind": "static"
+    },
+    {
+      "id": "conflict",
+      "question": "How long does the locker reservation last after confirmation?",
+      "requires": [],
+      "kind": "abstain"
+    },
+    {
+      "id": "unsupported",
+      "question": "Does the store lease helicopters?",
+      "requires": [],
+      "kind": "abstain"
+    },
+    {
+      "id": "known",
+      "question": "When are invoices available?",
+      "requires": [
+        "after payment settles"
+      ],
+      "kind": "static"
+    },
+    {
+      "id": "qualitative",
+      "question": "Is bicycle storage available overnight?",
+      "requires": [],
+      "kind": "abstain"
+    }
+  ]
+}

@@ -11,7 +11,7 @@ import { Alert, Brand } from "./common";
 
 interface Reply {
   answer: string;
-  kind: "static" | "live" | "abstain";
+  kind: "static" | "live" | "combined" | "abstain";
   citations: string[];
 }
 type Message = {
@@ -136,7 +136,7 @@ export function Chat({ botId }: { botId: string }) {
             aria-label={m.side === "question" ? "You" : "Assistant"}
           >
             <p>{m.text}</p>
-            {m.kind === "live" && (
+            {(m.kind === "live" || m.kind === "combined") && (
               <span className="answer-source">Live API result</span>
             )}
             {m.citations?.map((c, j) =>

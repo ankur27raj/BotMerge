@@ -466,3 +466,44 @@ def test_source_versions_rollback_preserves_current_authority(setup):
             == original
         )
     assert not w.versions(Scope(uuid4(), scope.bot))
+
+
+def test_admission_isolated_across_simultaneous_viewers_and_workers(setup):
+    from threading import Event
+
+    from botmerge.workspace import RateLimited
+
+    w, _, actor, tenant, _ = setup
+    scope = w.create(tenant, "Concurrent", next(iter(w.sites)), [], actor)
+    # This test owns its time window. Previously completed checks use separate tenants.
+    with w.connect() as db:
+        db.execute("DELETE FROM bm_chat_admission")
+    first, second = b"1" * 32, b"2" * 32
+    entered, finish = Event(), Event()
+
+    def hold():
+        with w.chat_turn(scope, first):
+            entered.set()
+            assert finish.wait(5)
+
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        running = threads.submit(hold)
+        assert entered.wait(5)
+        try:
+            with pytest.raises(Conflict), w.chat_turn(scope, first):
+                pytest.fail("second concurrent turn for same viewer")
+            with w.chat_turn(scope, second):
+                pass
+        finally:
+            finish.set()
+        running.result()
+    for _ in range(5):
+        with w.chat_turn(scope, first):
+            pass
+    w2 = Workspace(w.registry, w.sites, w.generator)
+    with pytest.raises(RateLimited), w2.chat_turn(scope, first):
+        pytest.fail("viewer exceeded shared quota")
+    with w2.chat_turn(scope, second):
+        pass
+    with pytest.raises(RateLimited), w.chat_turn(scope, b"3" * 32):
+        pytest.fail("tenant exceeded quota")

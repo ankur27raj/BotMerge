@@ -1,5 +1,7 @@
 # Build status
 
+**Current release gates.** Local service OAuth, versioned source replacement and safe rollback are verified. The commerce widget passed 7/7 scripted ADK cases through the real database, retrieval and MCP path. Two viewer sessions shared one publication and approved manifest load. Withdrawing a grant suppressed the in-flight combined answer while an independent knowledge answer completed. Browser-enabled regression passed 52/52. Fresh Gemini quality, latency and usage for this dataset await the dedicated credential. The engine and prompts remain unfrozen and education remains sealed. [Release measurements](../evidence/2026-12-05-release-runtime.json)
+
 **5 December 2026 · Configuration-driven public reads.** The dashboard accepts verified websites, original OpenAPI JSON/YAML, an authorized API origin, a business description and TXT/PDF/DOCX uploads. ADK orchestrates onboarding and widget calls. The gateway constructs approved path and query arguments from the published manifest. PostgreSQL holds versioned, source-backed knowledge and isolated ADK sessions. Browser-enabled regression passed 45/45. [Checkpoint evidence](../evidence/03-build.md#configured-public-reads-and-knowledge-ingestion--5-december-2026)
 
 **ADK compatibility passed.** Native graph-based onboarding accepted the existing strict JSON Schema, and ADK runtime selected and executed a scoped MCP read. PostgreSQL sessions retained the redacted result. See the [measured compatibility check](../evidence/03-build.md#adk-compatibility-check--4-december-2026).

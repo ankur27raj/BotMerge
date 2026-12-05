@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -28,6 +29,10 @@ from .transport import Origin, fetch
 
 
 class Conflict(ValueError):
+    pass
+
+
+class RateLimited(Exception):
     pass
 
 
@@ -64,6 +69,7 @@ class Workspace:
         self.registry = registry
         self.sites = sites
         self.generator = generator
+        self._published = lru_cache(maxsize=64)(self._read_publication)
 
     def connect(self):
         return psycopg.connect(self.registry.dsn, row_factory=dict_row)
@@ -479,8 +485,11 @@ class Workspace:
         elif profile is None:
             with self.inference(scope) as generator:
                 profile = understand(generator, Page(**page), row["description"]).model_dump()
-            from .knowledge import index_passages
+            from .knowledge import conflicting_claims, index_passages
 
+            page["conflicts"] = conflicting_claims(
+                page["passages"], page.get("citations") or [page["url"]] * len(page["passages"])
+            )
             page["index"] = index_passages(page["passages"], profile.get("facts", []))
         else:
             pending = [s for s in row["sources"] if s not in mapped]
@@ -853,9 +862,41 @@ class Workspace:
             raise Denied("Widget admission required")
         return Scope(row["tenant"], bot)
 
-    def publication(self, scope):
-        from functools import lru_cache
+    @contextmanager
+    def chat_turn(self, scope, viewer):
+        with self.connect() as db:
+            db.autocommit = True
+            locked = db.execute(
+                "SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS ok",
+                ("chat:" + str(scope.bot) + viewer.hex(),),
+            ).fetchone()["ok"]
+            if not locked:
+                raise Conflict("A message from this viewer is already running")
+            with db.transaction():
+                db.execute("SELECT pg_advisory_xact_lock(hashtextextended('botmerge:chat-rate',0))")
+                db.execute(
+                    "DELETE FROM bm_chat_admission WHERE admitted_at<=clock_timestamp()-interval '60 seconds'"
+                )
+                counts = db.execute(
+                    """SELECT count(*) AS total,
+                    count(*) FILTER(WHERE tenant=%s) AS tenant_count,
+                    count(*) FILTER(WHERE tenant=%s AND viewer=%s) AS viewer_count
+                    FROM bm_chat_admission""",
+                    (scope.tenant, scope.tenant, viewer),
+                ).fetchone()
+                if (
+                    counts["total"] >= 10
+                    or counts["tenant_count"] >= 8
+                    or counts["viewer_count"] >= 6
+                ):
+                    raise RateLimited()
+                db.execute(
+                    "INSERT INTO bm_chat_admission(tenant,viewer) VALUES (%s,%s)",
+                    (scope.tenant, viewer),
+                )
+            yield
 
+    def publication(self, scope):
         with self.connect() as db:
             row = db.execute(
                 "SELECT published_revision FROM bm_workspace WHERE tenant=%s AND bot=%s",
@@ -863,8 +904,6 @@ class Workspace:
             ).fetchone()
         if not row or not row["published_revision"]:
             raise Missing("Chatbot has no active publication")
-        if not hasattr(self, "_published"):
-            self._published = lru_cache(maxsize=64)(self._read_publication)
         return self._published(scope, row["published_revision"])
 
     def _read_publication(self, scope, revision):
@@ -876,4 +915,10 @@ class Workspace:
             ).fetchone()
         if not row:
             raise Missing("Chatbot has no active publication")
+        from .knowledge import index_passages
+
+        page = Page(**row["snapshot"]["page"])
+        if page.index is None:
+            page = Page(**{**row["snapshot"]["page"], "index": index_passages(page.passages)})
+        row["page"] = page
         return row

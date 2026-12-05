@@ -8,8 +8,9 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from .discovery import Page, words
+from .discovery import words
 from .inference import Strict
+from .knowledge import index_passages, knowledge_selection
 from .policy import Denied
 
 
@@ -20,27 +21,38 @@ class Route(Strict):
 
 def choose(workspace, scope, page, tools, question):
     # Only previously ingested synthetic vocabulary can leave the local widget.
-    vocabulary = words(" ".join([*page.passages, *(t.description or "" for t in tools)]))
-    keywords = sorted(words(question) & vocabulary)
+    selected, conflicts = knowledge_selection(page, question)
+    if conflicts:
+        return Route(kind="abstain", reference="")
+    index = page.index or index_passages(page.passages)
+    query = words(question)
+    tool_terms = words(" ".join(t.description or "" for t in tools))
+    keywords = sorted(w for w in query if w in index or w in tool_terms)
     if not keywords:
         return Route(kind="abstain", reference="")
     with workspace.inference(scope) as generator:
-        return generator.generate(
+        route = generator.generate(
             "route",
             {
                 "keywords": keywords,
-                "passages": page.passages,
+                "passages": tuple(page.passages[i] for i in selected),
+                **(
+                    {"passage_ids": selected} if selected != list(range(len(page.passages))) else {}
+                ),
                 "tools": [{"name": t.name, "description": t.description} for t in tools],
             },
             Route,
         )
+    if route.kind == "passage" and route.reference not in {str(i) for i in selected}:
+        return Route(kind="abstain", reference="")
+    return route
 
 
 async def answer(workspace, scope, question, mcp_url, credentials, origins, viewer):
     import asyncio
 
     publication = workspace.publication(scope)
-    page = Page(**publication["snapshot"]["page"])
+    page = publication["page"]
     if workspace.runtime:
         return await workspace.runtime.answer(
             workspace, scope, page, publication, question, mcp_url, credentials, origins, viewer

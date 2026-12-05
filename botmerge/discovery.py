@@ -50,6 +50,7 @@ class Page:
     digest: str
     citations: tuple[str, ...] = ()
     index: dict[str, list[int]] | None = None
+    conflicts: tuple[dict, ...] = ()
 
     def answer(self, question: str) -> dict:
         query = words(question)

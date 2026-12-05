@@ -168,6 +168,53 @@ def index_passages(passages, facts=()):
     return index
 
 
+def conflicting_claims(passages, citations):
+    """Index literal claims that differ only in a quantity or explicit negation."""
+    groups: dict = {}
+    measure = re.compile(
+        r"\b(\d+(?:\.\d+)?)\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?|percent)\b"
+    )
+    for i, passage in enumerate(passages):
+        for sentence in re.split(r"(?<=[.!?])\s+", passage.casefold()):
+            sentence = sentence.replace("cannot ", "can not ")
+            affirmative = re.sub(r"\bnot\s+", "", sentence)
+            values = (affirmative != sentence, tuple(measure.findall(sentence)))
+            key = measure.sub(lambda m: "<quantity> " + m[2], affirmative)
+            groups.setdefault(key, []).append((i, values))
+    result = []
+    for key, records in groups.items():
+        if len({v for _, v in records}) < 2 or len({citations[i] for i, _ in records}) < 2:
+            continue
+        documents = [r for r in records if citations[r[0]].startswith("Document · ")]
+        trusted = documents or records
+        result.append(
+            {
+                "members": sorted({i for i, _ in records}),
+                "authoritative": sorted({i for i, _ in trusted}),
+                "terms": sorted(words(key)),
+                "unresolved": len({v for _, v in trusted}) > 1,
+            }
+        )
+    return tuple(result)
+
+
+def knowledge_selection(page, question):
+    selected = relevant(page, question)
+    query = words(question)
+    for conflict in page.conflicts:
+        members = set(conflict["members"])
+        overlap = query.intersection(conflict["terms"])
+        if not members.intersection(selected) or not overlap:
+            continue
+        if selected[0] not in members and len(overlap) < 2:
+            continue
+        authoritative = conflict["authoritative"]
+        if conflict["unresolved"]:
+            return [], sorted({page.citations[i] for i in authoritative})
+        selected = list(dict.fromkeys(authoritative[0] if i in members else i for i in selected))
+    return selected, []
+
+
 def relevant(page, question, limit=3):
     index = page.index or index_passages(page.passages)
     scores: dict[int, float] = {}

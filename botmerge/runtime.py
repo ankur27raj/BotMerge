@@ -14,7 +14,7 @@ from sqlalchemy import URL
 
 from .discovery import words
 from .inference import PROMPTS
-from .knowledge import relevant
+from .knowledge import knowledge_selection
 from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
 
 _TERM = re.compile(r"(?<![\w.-])-?\d{1,5}(?:\.\d{1,6})?(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*")
@@ -47,6 +47,8 @@ class Runtime:
         self.bots = {}
         self.lock = asyncio.Lock()
         self.inflight = set()
+        self.tool_users: dict = {}
+        self.retired: set = set()
         self.headers: dict[str, str] = {}
         db = {k: str(v) for k, v in conninfo_to_dict(dsn).items() if v is not None}
         url = URL.create(
@@ -80,7 +82,10 @@ class Runtime:
         if previous and previous[0] == key:
             return previous[1]
         if previous:
-            await previous[1].close()
+            if self.tool_users.get(previous[1], 0):
+                self.retired.add(previous[1])
+            else:
+                await previous[1].close()
         for _, cfg in entries.values():
             if "origin" in cfg:
                 origins[scope, cfg["source"]] = workspace.public_origin(cfg["origin"])
@@ -95,11 +100,27 @@ class Runtime:
         self.bots[scope] = (key, toolset)
         return toolset
 
+    @asynccontextmanager
+    async def use_tools(self, workspace, scope, revision, entries, url, origins):
+        async with self.lock:
+            toolset = await self.tools(workspace, scope, revision, entries, url, origins)
+            self.tool_users[toolset] = self.tool_users.get(toolset, 0) + 1
+        try:
+            yield toolset
+        finally:
+            async with self.lock:
+                self.tool_users[toolset] -= 1
+                if self.tool_users[toolset] == 0:
+                    del self.tool_users[toolset]
+                    if toolset in self.retired:
+                        self.retired.remove(toolset)
+                        await toolset.close()
+
     async def answer(
         self, workspace, scope, page, publication, question, url, credentials, origins, viewer
     ):
         revision = publication["revision"]
-        all_entries = workspace.registry.active(scope)
+        all_entries = workspace.registry.shared_tools(scope)
         access = ViewerAccess(scope, bytes.fromhex(viewer), revision)
         bindings = workspace.registry.broker.snapshot(access)
         entries = {
@@ -107,15 +128,16 @@ class Runtime:
             for name, (grant, cfg) in all_entries.items()
             if not cfg.get("delegated") or grant in bindings
         }
-        selected = relevant(page, question)
-        vocabulary = set(page.index or {}) or words(" ".join(page.passages))
+        selected, conflicts = knowledge_selection(page, question)
+        query_words = words(question)
+        vocabulary = {w for w in query_words if w in (page.index or {})}
         vocabulary |= words(
             " ".join(
                 cfg["description"] + " " + " ".join(cfg.get("parameters", {}))
                 for _, cfg in entries.values()
             )
         )
-        keywords = sorted(words(question) & vocabulary)
+        keywords = sorted(query_words & vocabulary)
         result = {
             "kind": "abstain",
             "answer": "The published sources do not establish an answer.",
@@ -131,16 +153,31 @@ class Runtime:
                 revision,
                 None,
             )
+        if conflicts:
+            result.update(
+                answer="The published sources disagree on this policy.", citations=conflicts
+            )
+            return result, revision, None
         if not keywords:
             return result, revision, None
         # Only source vocabulary, bounded numerical inputs and exact declared enum choices leave the host.
         terms, supplied = permitted_terms(question, vocabulary, entries)
         packet = {
             "terms_in_order": terms,
+            "unmatched_content_terms": len(query_words - set(keywords)),
             "business_tasks": [
                 j["task"] for j in publication["snapshot"]["profile"]["journeys"][:4]
             ],
-            "evidence": [{"id": i, "text": page.passages[i]} for i in selected],
+            "evidence": [
+                {
+                    "id": i,
+                    "text": page.passages[i],
+                    "source_type": "owner document"
+                    if page.citations and page.citations[i].startswith("Document · ")
+                    else "website",
+                }
+                for i in selected
+            ],
         }
         grant: UUID | DelegatedRelease | None = None
         used: set[str] = set()
@@ -205,8 +242,6 @@ class Runtime:
                 )
             return {"completed": True}
 
-        async with self.lock:
-            toolset = await self.tools(workspace, scope, revision, all_entries, url, origins)
         generation = hashlib.sha256(
             repr([(name, str(g), bindings.get(g)) for name, (g, _) in entries.items()]).encode()
         ).hexdigest()[:16]
@@ -215,7 +250,10 @@ class Runtime:
             f"{scope.tenant}_{scope.bot}",
             f"{viewer}_{revision}_{generation}",
         )
-        async with self.turn(viewer):
+        async with (
+            self.turn(viewer),
+            self.use_tools(workspace, scope, revision, all_entries, url, origins) as toolset,
+        ):
             auth = (
                 "Bearer "
                 + hmac.digest(
@@ -240,6 +278,12 @@ class Runtime:
                 credentials.pop(auth, None)
         if answers:
             result.update(
-                kind="live" if grant else "static", answer=" ".join(answers), citations=citations
+                kind="combined"
+                if grant and "local" in used and len(answers) > 1
+                else "live"
+                if grant
+                else "static",
+                answer=" ".join(answers),
+                citations=citations,
             )
         return result, revision, grant

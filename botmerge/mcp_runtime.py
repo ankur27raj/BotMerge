@@ -31,7 +31,7 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
 
     @server.list_tools()
     async def list_tools():
-        entries = await asyncio.to_thread(registry.active, current())
+        entries = await asyncio.to_thread(registry.shared_tools, current())
         req = server.request_context.request
         viewer = req.state.viewer_access if req else None
         bindings = req.state.bindings if req else {}
@@ -59,7 +59,7 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
         viewer = request.state.viewer_access
 
         def execute():
-            entry = registry.active(scope).get(name)
+            entry = registry.shared_tools(scope).get(name)
             if not entry:
                 raise Denied()
             grant, cfg = entry
