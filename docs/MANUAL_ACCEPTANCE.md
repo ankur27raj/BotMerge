@@ -1,4 +1,4 @@
-# Manual acceptance at checkpoint 965c9fe
+# Manual acceptance for contextual widget routing
 
 ## Start the local dashboard
 
@@ -21,15 +21,18 @@ Open the [owner dashboard](http://127.0.0.1:8790/). Use the password at `.botmer
 
 ## Score the widget
 
-Use these questions in order with fresh fixture data. Record the first response and elapsed time for each. If the service returns a quota error, preserve it and wait for the indicated interval.
+Use these questions in order with fresh fixture data. Open a second invitation before the combined question. Record the first response and elapsed time for each. If the service returns a quota error, preserve it and wait for the indicated interval.
 
 | Check | Ask | Expected result |
 |---|---|---|
-| Knowledge only | When does the reception desk open on weekdays? | Eight, with the clinic’s `/hours` citation. |
-| MCP only | Which appointment slots are available on 2026-12-14? | 09:15 tentative and 14:30 confirmed, with `calendar_availability` and the live-result badge. |
-| Context-dependent follow-up, same viewer | And 2026-12-15? | Passing requires 11:45 confirmed. Record an abstention as a failed continuity check. |
-| Combined | Which appointment slots are available on 2026-12-15 and when does weekend collection close? | 11:45 confirmed and Saturday noon, with both a tool citation and the document citation. |
-| Shared context, fresh viewer | Which appointment slots are available on 2026-12-15? | 11:45 confirmed from the same publication, an empty starting transcript and no additional onboarding. |
+| MCP only | Which appointment slots are available on 2026-12-14? | 09:15 tentative and 14:30 confirmed, with the tool citation and the live-result badge. Score an additional knowledge citation as a routing failure. |
+| Changed argument, same viewer | And 2026-12-15? | 11:45 confirmed from a fresh MCP call. |
+| Inherited arguments | Repeat the first request. | A fresh read for the first date, returning 09:15 and 14:30. |
+| Ambiguous reference | Use one of those requests. | The bot asks which earlier request or option you mean. |
+| Topic switch | When does the reception desk open on weekdays? | Eight, with the clinic’s hours citation. |
+| Combined, fresh viewer | Which appointment slots are available on 2026-12-15 and when does weekend collection close? | A clean transcript, 11:45 confirmed and Saturday noon, with the tool and document citations. |
+| Knowledge only, same viewer | When does weekend collection close? | Saturday noon, from the document alone. |
+
 
 For protected reads, the standard clinic has public slots. Run the existing two-customer acceptance fixture separately from a shell with the same dedicated credential. It provisions the synthetic identities and signed validation receipt, exercises the dashboard APIs and widget messages, and inspects model inputs and stored ADK events for leakage.
 
@@ -62,3 +65,5 @@ PY
 ```
 
 Replace `BOT_UUID` with the copied UUID. A missing token count means the provider supplied no usage for that receipt. Record retries separately and retain the first outcome. Browser network exports contain admission credentials, so record only the timings and statuses.
+
+To repeat the seven browser checks automatically, run `.venv/bin/python -m demo.clinic_acceptance --data /tmp/botmerge-clinic-acceptance-01` with a new directory and the frontend built. It uses real Gemini, starts a private workspace, and records each model receipt and strict pass/fail outcome. Reuse its directory and port with `--resume` to exercise the saved publication. Add `--replay-policy-cases` to limit a replay to two messages.

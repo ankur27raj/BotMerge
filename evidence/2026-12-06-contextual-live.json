@@ -1,0 +1,753 @@
+{
+  "date_local": "2026-12-06",
+  "engine_commit": "55b3890",
+  "final_chat_prompt_sha256": "5f7bd2020e734468c0a95b0db24a9bdf94451e3c3897831d8a96935459bfd0cb",
+  "model": "gemini-3.5-flash-lite",
+  "dataset": "development clinic and two synthetic commerce customers",
+  "total_requests": 40,
+  "total_reported_tokens": 29221,
+  "clinic_runs": [
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "owner review",
+          "fields": [
+            "slots[].start",
+            "slots[].status"
+          ],
+          "required_day": true,
+          "excluded_write": false
+        },
+        {
+          "stopped_at": "owner review"
+        }
+      ],
+      "workspace_stage": "review",
+      "published": false,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions": 0,
+      "publication_cache_misses": 0,
+      "manifest_cache_misses": 0,
+      "attempts": [
+        {
+          "stage": "profile",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1105,
+          "tokens": 235
+        },
+        {
+          "stage": "mapping",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1338,
+          "tokens": 399
+        }
+      ],
+      "run": "Owner-review assertion before publication"
+    },
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "owner review",
+          "fields": [
+            "slots[].start",
+            "slots[].status"
+          ],
+          "required_day": true,
+          "excluded_write": true
+        },
+        {
+          "stage": "cold admission",
+          "status": 200,
+          "ms": 4
+        },
+        {
+          "case": "explicit",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 779
+        },
+        {
+          "case": "changed",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 908
+        },
+        {
+          "case": "inherited",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 584
+        },
+        {
+          "case": "ambiguous",
+          "status": 200,
+          "kind": "clarify",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 876
+        },
+        {
+          "case": "switch",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 899
+        },
+        {
+          "stage": "warm admission",
+          "status": 200,
+          "ms": 4
+        },
+        {
+          "case": "combined",
+          "status": 200,
+          "kind": "live",
+          "matched": false,
+          "cited": false,
+          "passed": false,
+          "ms": 570
+        },
+        {
+          "case": "document",
+          "status": 200,
+          "kind": "live",
+          "matched": false,
+          "cited": false,
+          "passed": false,
+          "ms": 808
+        }
+      ],
+      "workspace_stage": "published",
+      "published": true,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions": 2,
+      "publication_cache_misses": 1,
+      "manifest_cache_misses": 1,
+      "attempts": [
+        {
+          "stage": "profile",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1338,
+          "tokens": 273
+        },
+        {
+          "stage": "mapping",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1087,
+          "tokens": 349
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 753,
+          "tokens": 795
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 879,
+          "tokens": 782
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 557,
+          "tokens": 824
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 846,
+          "tokens": 855
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 866,
+          "tokens": 883
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 547,
+          "tokens": 831
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 778,
+          "tokens": 808
+        }
+      ],
+      "run": "First full browser run"
+    },
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "replay admission",
+          "status": 200,
+          "ms": 4
+        },
+        {
+          "case": "combined",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 1024
+        },
+        {
+          "case": "document",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 627
+        }
+      ],
+      "workspace_stage": "published",
+      "published": true,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions": 3,
+      "publication_cache_misses": 1,
+      "manifest_cache_misses": 1,
+      "attempts": [
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 990,
+          "tokens": 787
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 598,
+          "tokens": 751
+        }
+      ],
+      "prior_receipts": 9,
+      "run": "Two policy turns after correcting question-word disclosure"
+    },
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "cold admission",
+          "status": 200,
+          "ms": 6
+        },
+        {
+          "case": "explicit",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": false,
+          "ms": 960
+        },
+        {
+          "case": "changed",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 811
+        },
+        {
+          "case": "inherited",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 898
+        },
+        {
+          "case": "ambiguous",
+          "status": 200,
+          "kind": "clarify",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 994
+        },
+        {
+          "case": "switch",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 1015
+        },
+        {
+          "stage": "warm admission",
+          "status": 200,
+          "ms": 3
+        },
+        {
+          "case": "combined",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 877
+        },
+        {
+          "case": "document",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 949
+        }
+      ],
+      "workspace_stage": "published",
+      "published": true,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions_in_workspace": 5,
+      "prior_receipts": 11,
+      "extracted_facts": 0,
+      "publication_cache_misses": 1,
+      "manifest_cache_misses": 1,
+      "attempts": [
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 926,
+          "tokens": 745
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 784,
+          "tokens": 753
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 869,
+          "tokens": 798
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 964,
+          "tokens": 832
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 983,
+          "tokens": 833
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 852,
+          "tokens": 787
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 919,
+          "tokens": 751
+        }
+      ],
+      "run": "Full replay with the corrected prompt"
+    },
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "cold admission",
+          "status": 200,
+          "ms": 6
+        },
+        {
+          "case": "explicit",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": false,
+          "ms": 1115
+        },
+        {
+          "case": "changed",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 1033
+        },
+        {
+          "case": "inherited",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": false,
+          "ms": 571
+        },
+        {
+          "case": "ambiguous",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": false,
+          "ms": 848
+        },
+        {
+          "case": "switch",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 833
+        },
+        {
+          "stage": "warm admission",
+          "status": 200,
+          "ms": 3
+        },
+        {
+          "case": "combined",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 881
+        },
+        {
+          "case": "document",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 629
+        }
+      ],
+      "workspace_stage": "published",
+      "published": true,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions_in_workspace": 7,
+      "prior_receipts": 18,
+      "extracted_facts": 0,
+      "publication_cache_misses": 1,
+      "manifest_cache_misses": 1,
+      "attempts": [
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1084,
+          "tokens": 796
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1005,
+          "tokens": 804
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 542,
+          "tokens": 861
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 822,
+          "tokens": 903
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 807,
+          "tokens": 941
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 857,
+          "tokens": 838
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 598,
+          "tokens": 802
+        }
+      ],
+      "run": "Full replay with extra instruction about minimal actions"
+    },
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "cold admission",
+          "status": 200,
+          "ms": 8
+        },
+        {
+          "case": "explicit",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": false,
+          "ms": 987
+        },
+        {
+          "case": "changed",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 573
+        },
+        {
+          "case": "inherited",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 549
+        },
+        {
+          "case": "ambiguous",
+          "status": 200,
+          "kind": "clarify",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 857
+        },
+        {
+          "case": "switch",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 980
+        },
+        {
+          "stage": "warm admission",
+          "status": 200,
+          "ms": 3
+        },
+        {
+          "case": "combined",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 1039
+        },
+        {
+          "case": "document",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "passed": true,
+          "ms": 850
+        }
+      ],
+      "workspace_stage": "published",
+      "published": true,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions_in_workspace": 9,
+      "prior_receipts": 25,
+      "extracted_facts": 0,
+      "publication_cache_misses": 1,
+      "manifest_cache_misses": 1,
+      "attempts": [
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 955,
+          "tokens": 745
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 547,
+          "tokens": 753
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 522,
+          "tokens": 798
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 827,
+          "tokens": 832
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 945,
+          "tokens": 833
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1014,
+          "tokens": 787
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 823,
+          "tokens": 751
+        }
+      ],
+      "run": "Final full replay with the pre-dispatch ambiguity safeguard"
+    }
+  ],
+  "protected_run": {
+    "run": "Live two-customer evaluator",
+    "browser": false,
+    "cases": [
+      {
+        "own": true,
+        "upstream": 200,
+        "ms": 1072
+      },
+      {
+        "own": false,
+        "upstream": 403,
+        "ms": 927
+      },
+      {
+        "own": false,
+        "upstream": 403,
+        "ms": 860
+      },
+      {
+        "own": true,
+        "upstream": 200,
+        "ms": 1016
+      }
+    ],
+    "events_inspected": 14,
+    "attempts": [
+      {
+        "stage": "profile",
+        "outcome": "response",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 1893,
+        "tokens": 202
+      },
+      {
+        "stage": "mapping",
+        "outcome": "response",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 1176,
+        "tokens": 387
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 1050,
+        "tokens": 767
+      },
+      {
+        "stage": "chat",
+        "outcome": "access_denied",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 902,
+        "tokens": 816
+      },
+      {
+        "stage": "chat",
+        "outcome": "access_denied",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 843,
+        "tokens": 767
+      },
+      {
+        "stage": "chat",
+        "outcome": "response",
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 996,
+        "tokens": 767
+      }
+    ]
+  }
+}

@@ -1,5 +1,7 @@
 # Build status
 
+**Current live checkpoint, 6 December.** The private .env supplied Gemini to onboarding and evaluation. Chrome completed source registration, owner review, publication and seven scored widget turns. The final run passed 6/7 including changed and inherited arguments, ambiguity, topic switching, combined and knowledge-only replies. The first read returned the correct slots plus an unrequested website citation. The protected evaluator passed 4/4 with credential isolation. The fresh clinic profile contained one journey and zero structured facts from four indexed passages. Keep the engine and prompt freeze on hold. Education remains sealed. [All live runs and failures](../evidence/2026-12-06-contextual-live.json) · [Acceptance guide](MANUAL_ACCEPTANCE.md)
+
 **6 December · contextual routing.** The native ADK session retains up to three compact request descriptors. The model can resolve follow-ups without a website keyword match. The pre-dispatch check requires a matching operation, parameter names and values with an identifiable prior request for ambiguous inheritance. The final browser-enabled suite passed 59/59 in 27.30 s. Freeze remains on hold.
 
 **6 December · local credential configuration.** The backend and evaluators now share the same credential resolver. A private repository-root .env can supply the dedicated key across working directories. Three targeted configuration and preflight tests passed. The freeze remains on hold.
