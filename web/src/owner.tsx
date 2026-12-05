@@ -370,6 +370,63 @@ function ProposalCard({
   );
 }
 
+function KnowledgePanel({
+  bot, mutate, busy,
+}: {
+  bot: Detail;
+  mutate: Mutation;
+  busy: boolean;
+}) {
+  const [mode, setMode] = useState("keep");
+  const [files, setFiles] = useState<File[]>([]);
+  const [passages, setPassages] = useState<{ text: string; source: string }[]>();
+  const [error, setError] = useState("");
+  async function preview() {
+    try {
+      setError("");
+      setPassages(await api("/v1/bots/" + bot.id + "/knowledge"));
+    } catch (err) {
+      setError(textError(err));
+    }
+  }
+  async function refresh() {
+    try {
+      setError("");
+      const documents = mode === "keep" ? undefined : await readDocuments(mode === "remove" ? [] : files);
+      await mutate("/knowledge", { revision: bot.revision, documents });
+    } catch (err) {
+      setError(textError(err));
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>Website and documents</h2>
+      {bot.documents.length > 0 && <p>Current documents · {bot.documents.join(", ")}</p>}
+      <button className="secondary" onClick={() => void preview()}>Preview draft passages</button>
+      {passages && (
+        <ul>
+          {passages.map((p, i) => (
+            <li key={i}>{p.text}<small> {p.source}</small></li>
+          ))}
+        </ul>
+      )}
+      <label>Documents for the next publication
+        <select value={mode} onChange={(event) => setMode(event.target.value)}>
+          <option value="keep">Keep current documents</option>
+          <option value="replace">Replace all documents</option>
+          {bot.documents.length > 0 && <option value="remove">Remove all documents</option>}
+        </select>
+      </label>
+      {mode === "replace" && <label>Replacement documents
+        <input type="file" multiple accept=".txt,.pdf,.docx" onChange={(e) => setFiles(Array.from(e.target.files || []))} />
+      </label>}
+      <p className="help">Refresh the website and review the resulting draft before publishing.</p>
+      <button disabled={busy || (mode === "replace" && !files.length)} onClick={() => void refresh()}>Refresh knowledge</button>
+      <Alert message={error} />
+    </section>
+  );
+}
+
 function BotView({
   id,
   account,
@@ -523,6 +580,7 @@ function BotView({
           )}
         </div>
         <aside className="stack">
+          {(canAddSource || bot.stage === "failed") && <KnowledgePanel key={bot.revision} bot={bot} mutate={mutate} busy={busy} />}
           <section className="panel">
             <div className="row">
               <h2>Publication</h2>

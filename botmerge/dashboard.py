@@ -69,6 +69,10 @@ class Rollback(Revision):
     target: int = Field(ge=1)
 
 
+class KnowledgeUpdate(Revision):
+    documents: list[Document] | None = Field(default=None, max_length=3)
+
+
 class Capability(Revision):
     id: str = Field(max_length=100)
 
@@ -131,6 +135,8 @@ class BrowserBoundary:
                 return await Response(status_code=403)(scope, receive, send)
             length = headers.get("content-length", "")
             limit = {"/v1/bots": 2300000, "/v1/sources": 2200000}.get(scope["path"], 8192)
+            if scope["path"].startswith("/v1/bots/") and scope["path"].endswith("/knowledge"):
+                limit = 2300000
             if not length.isdigit() or len(length) > 7 or int(length) > limit:
                 return await Response(status_code=413)(scope, receive, send)
 
@@ -361,6 +367,7 @@ def make_dashboard(
             "name": r["name"],
             "website": r["website"],
             "sources": r["sources"],
+            "documents": [doc["name"] for doc in r["documents"]],
             "stage": r["stage"],
             "revision": r["revision"],
             "published": public,
@@ -433,6 +440,33 @@ def make_dashboard(
             decision=body.decision,
             attest=body.attest,
             clarification=body.clarification,
+        )
+        return detail(scope)
+
+    @app.get("/v1/bots/{bot}/knowledge")
+    def preview_knowledge(bot: UUID, user=require_owner):
+        row = workspace.get(Scope(user["tenant"], bot))
+        page = row["page"] or {}
+        return [
+            {"text": passage, "source": citation}
+            for passage, citation in zip(
+                page.get("passages", []),
+                page.get("citations") or [page.get("url")] * len(page.get("passages", [])),
+                strict=True,
+            )
+        ]
+
+    @app.post("/v1/bots/{bot}/knowledge")
+    def refresh_knowledge(bot: UUID, body: KnowledgeUpdate, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(
+            scope,
+            body.revision,
+            user["name"],
+            "knowledge",
+            documents=None
+            if body.documents is None
+            else [doc.model_dump() for doc in body.documents],
         )
         return detail(scope)
 

@@ -106,6 +106,8 @@ The source's unmodified OAuth2 clientCredentials declaration must match the pinn
 
 In **Connections**, select the verified site and enter the identifier of an imported source. Upload the replacement original and use **Update version**. The server checks the expected version and records the original bytes of the preceding revision. A changed operation loses its active grant immediately. Unchanged operations continue to serve while the owner reviews the new mapping. Changes to shared components, security requirements or the origin conservatively withdraw all affected source grants. Failed parsing leaves both the draft and publication intact.
 
+In **Website and documents**, refresh the verified website and keep, replace or remove the attached documents. Preview the new passages and their citations in the draft. Publish after reviewing its knowledge and capabilities. Current viewers continue using the previous publication until that decision.
+
 The chatbot publication panel lists historical versions. Restoring creates a new publication revision, preserves the current draft, and retains only grant IDs that are both active and present in the chosen snapshot. Older snapshots without grant identities restore knowledge only. **Active tool grants** lets an owner withdraw a live grant while discovery is running.
 
 ## Verify the release gates locally

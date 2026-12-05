@@ -33,6 +33,7 @@ export interface Proposal {
 }
 export interface Detail extends Summary {
   website: string;
+  documents: string[];
   sources: string[];
   error?: string;
   profile?: {

@@ -507,3 +507,88 @@ def test_admission_isolated_across_simultaneous_viewers_and_workers(setup):
         pass
     with pytest.raises(RateLimited), w.chat_turn(scope, b"3" * 32):
         pytest.fail("tenant exceeded quota")
+
+
+def test_knowledge_refresh_publish_and_rollback_through_widget(tmp_path, monkeypatch):
+    import base64
+
+    from botmerge.chat import Route
+    from demo.run import endpoint
+    from demo.workspace import platform
+
+    class Provider(TestProvider):
+        def generate(self, stage, payload, schema):
+            if stage == "route":
+                return Route(kind="passage", reference=str(payload.get("passage_ids", [0])[0]))
+            return super().generate(stage, payload, schema)
+
+    def document(value):
+        return {
+            "name": "collection.txt",
+            "content": base64.b64encode(f"Luggage collection closes at {value}.".encode()).decode(),
+        }
+
+    password, port = str(uuid4()), 18491
+    monkeypatch.setenv("BOTMERGE_OWNER_PASSWORD", password)
+    url = f"http://127.0.0.1:{port}"
+    with (
+        platform(tmp_path, port, generator=Provider, start_worker=False) as (app, w),
+        endpoint(app, port),
+        httpx.Client(base_url=url, headers={"origin": url}, trust_env=False) as client,
+    ):
+        client.post("/v1/login", json={"password": password}).raise_for_status()
+        website = client.get("/v1/me").json()["sites"][0]["url"]
+        row = client.post(
+            "/v1/bots",
+            json={
+                "name": "Revision test",
+                "sources": [],
+                "website": website,
+                "authorized": True,
+                "documents": [document("noon")],
+            },
+        ).json()
+        path = "/v1/bots/" + row["id"]
+        widget = "/v1/widget/" + row["id"]
+
+        def change(action, **body):
+            revision = client.get(path).json()["revision"]
+            response = client.post(path + "/" + action, json={"revision": revision, **body})
+            response.raise_for_status()
+            return response.json()
+
+        assert w.work_one() and w.work_one()
+        first = change("publish")["published_revision"]
+        session = client.post(widget + "/sessions", json={}).json()["token"]
+
+        def ask():
+            response = client.post(
+                widget + "/messages",
+                headers={"Authorization": "Bearer " + session},
+                json={"question": "Luggage collection?"},
+            )
+            response.raise_for_status()
+            return response.json()
+
+        original = ask()
+        assert "noon" in original["answer"]
+        change("knowledge", documents=[document("midnight")])
+        assert ask() == original
+        assert w.work_one() and w.work_one()
+        preview = client.get(path + "/knowledge").json()
+        assert any("midnight" in p["text"] and "collection.txt" in p["source"] for p in preview)
+        assert all("noon" not in p["text"] for p in preview)
+        second = change("publish")["published_revision"]
+        corrected = ask()
+        assert "midnight" in corrected["answer"] and corrected["citations"] != original["citations"]
+        assert client.post(path + "/knowledge", json={"revision": first}).status_code == 409
+        third = change("rollback", target=first)["published_revision"]
+        assert first < second < third and ask() == original
+        change("knowledge")
+        assert w.work_one() and w.work_one()
+        assert client.get(path).json()["documents"] == ["collection.txt"]
+        change("knowledge", documents=[])
+        assert w.work_one() and w.work_one()
+        assert all(
+            "collection.txt" not in p["source"] for p in client.get(path + "/knowledge").json()
+        )

@@ -579,6 +579,7 @@ class Workspace:
         source: str = "",
         clarification: str = "",
         target: int | None = None,
+        documents: list | None = None,
     ):
         with self.registry.guard(scope) as db:
             with db.cursor(row_factory=dict_row) as cur:
@@ -598,7 +599,20 @@ class Workspace:
             )
             detail: dict = {}
             proposals = [p for items in mapped.values() for p in items]
-            if action == "decision":
+            if action == "knowledge":
+                from .knowledge import validate_documents
+
+                if stage not in {"review", "published", "failed"}:
+                    raise Conflict("Wait for the current onboarding step to finish")
+                docs = row["documents"] if documents is None else validate_documents(documents)
+                db.execute(
+                    """UPDATE bm_workspace SET documents=%s,page=NULL,profile=NULL
+                    WHERE tenant=%s AND bot=%s""",
+                    (Jsonb(docs), scope.tenant, scope.bot),
+                )
+                mapped, stage = {}, "queued"
+                detail = {"document_hashes": [doc["digest"] for doc in docs]}
+            elif action == "decision":
                 if stage != "review":
                     raise Conflict("Review is unavailable at this stage")
                 p = next((p for p in proposals if p["id"] == candidate), None)
