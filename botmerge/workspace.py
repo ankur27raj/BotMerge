@@ -42,6 +42,7 @@ class Source:
     public_reads: dict[str, set[str]] | None
     spec: dict | None = None
     delegated: dict | None = None
+    version: int = 0
 
 
 @dataclass(frozen=True)
@@ -178,19 +179,30 @@ class Workspace:
                 if url not in sites:
                     sites[url] = Site(self.public_origin(url), row["challenge"].encode(), {})
             for row in db.execute(
-                "SELECT website,name,origin,spec,delegated FROM bm_source WHERE tenant=%s",
+                "SELECT website,name,origin,spec,delegated,version FROM bm_source WHERE tenant=%s",
                 (tenant,),
             ):
                 site = sites.get(row["website"])
                 if site:
                     site.sources[row["name"]] = Source(
-                        self.public_origin(row["origin"]), "", None, row["spec"], row["delegated"]
+                        self.public_origin(row["origin"]),
+                        "",
+                        None,
+                        row["spec"],
+                        row["delegated"],
+                        row["version"],
                     )
         return sites
 
-    def register_source(self, tenant, website, name, address, original, actor, validation=None):
+    def register_source(
+        self, tenant, website, name, address, original, actor, validation=None, expected=None
+    ):
         site = self.sites_for(tenant).get(website)
-        if not site or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name) or name in site.sources:
+        if (
+            not site
+            or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name)
+            or (expected is None and name in site.sources)
+        ):
             raise Conflict("Choose a verified site and a new source identifier")
         origin = self.public_origin(address)
         spec = parse_spec(original)
@@ -200,6 +212,10 @@ class Workspace:
             else None
         )
         with self.connect() as db:
+            if expected is not None:
+                return self._replace_source(
+                    db, tenant, website, name, origin, original, spec, delegated, actor, expected
+                )
             row = db.execute(
                 """INSERT INTO bm_source(tenant,website,name,origin,original,digest,spec,actor,delegated)
               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING name""",
@@ -221,6 +237,90 @@ class Workspace:
             "source": name,
             "operations": sum(len(set(v) & VERBS) for v in spec["paths"].values()),
         }
+
+    def _replace_source(
+        self, db, tenant, website, name, origin, original, spec, delegated, actor, expected
+    ):
+        db.execute("SELECT tenant FROM bm_owner WHERE tenant=%s FOR UPDATE", (tenant,))
+        old = db.execute(
+            "SELECT * FROM bm_source WHERE tenant=%s AND website=%s AND name=%s FOR UPDATE",
+            (tenant, website, name),
+        ).fetchone()
+        if not old or old["version"] != expected:
+            raise Conflict("Source version changed. Refresh and review.")
+        digest = hashlib.sha256(original.encode()).hexdigest()
+        if (digest, origin.url, delegated) == (old["digest"], old["origin"], old["delegated"]):
+            return {"source": name, "version": expected, "changed_paths": []}
+        prior = old["spec"]
+        paths = set(prior["paths"]) | set(spec["paths"])
+        shared_changed = (
+            origin.url != old["origin"]
+            or delegated != old["delegated"]
+            or any(
+                prior.get(k) != spec.get(k)
+                for k in ("components", "security", "servers", "openapi")
+            )
+        )
+        changed = sorted(
+            p for p in paths if shared_changed or prior["paths"].get(p) != spec["paths"].get(p)
+        )
+        db.execute(
+            """INSERT INTO bm_source_history SELECT tenant,website,name,version,origin,
+            original,digest,actor,delegated,authorized_at FROM bm_source WHERE tenant=%s AND website=%s AND name=%s""",
+            (tenant, website, name),
+        )
+        db.execute(
+            """UPDATE bm_source SET original=%s,spec=%s,digest=%s,origin=%s,delegated=%s,
+            actor=%s,authorized_at=now(),version=version+1 WHERE tenant=%s AND website=%s AND name=%s""",
+            (
+                original,
+                Jsonb(spec),
+                digest,
+                origin.url,
+                Jsonb(delegated) if delegated else None,
+                actor,
+                tenant,
+                website,
+                name,
+            ),
+        )
+        for record in db.execute(
+            "SELECT bot FROM bm_workspace WHERE tenant=%s AND website=%s AND sources ? %s ORDER BY bot",
+            (tenant, website, name),
+        ).fetchall():
+            scope = Scope(tenant, record["bot"])
+            db.execute(
+                "SELECT 1 FROM bm_scope WHERE tenant=%s AND bot=%s FOR UPDATE", (tenant, scope.bot)
+            )
+            db.execute(
+                """UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND active
+                       AND config->>'source'=%s AND config->>'path'=ANY(%s)""",
+                (tenant, scope.bot, name, changed),
+            )
+            row = db.execute(
+                """UPDATE bm_workspace SET mapped=mapped - %s::text, revision=revision+1,stage='queued',error=NULL
+                       WHERE tenant=%s AND bot=%s RETURNING revision""",
+                (name, tenant, scope.bot),
+            ).fetchone()
+            self.event(
+                db,
+                scope,
+                row["revision"],
+                actor,
+                "source_update",
+                {"source": name, "version": expected + 1, "changed_paths": changed},
+            )
+        return {"source": name, "version": expected + 1, "changed_paths": changed}
+
+    def versions(self, scope):
+        with self.connect() as db:
+            return [
+                r["revision"]
+                for r in db.execute(
+                    "SELECT revision FROM bm_publication WHERE tenant=%s AND bot=%s ORDER BY revision DESC",
+                    (scope.tenant, scope.bot),
+                )
+            ]
 
     def create(
         self,
@@ -423,6 +523,8 @@ class Workspace:
                             "excluded",
                             "Outside the registered public-read policy",
                         )
+                    if proposal.manifest and source.version:
+                        proposal.manifest["source_revision"] = source.version
                     mapped[name].append(
                         {
                             **asdict(proposal),
@@ -467,6 +569,7 @@ class Workspace:
         attest: bool = False,
         source: str = "",
         clarification: str = "",
+        target: int | None = None,
     ):
         with self.registry.guard(scope) as db:
             with db.cursor(row_factory=dict_row) as cur:
@@ -496,6 +599,7 @@ class Workspace:
                     raise ValueError("Only an attested public read can be approved")
                 if clarification and (p["status"] != "clarify" or len(clarification) > 500):
                     raise ValueError("Invalid clarification")
+                p.pop("authorized_grant", None)
                 p["decision"] = decision
                 if clarification.strip():
                     p["clarification"] = clarification.strip()
@@ -522,15 +626,32 @@ class Workspace:
                 if stage == "published":
                     stage = "review"
                 detail = {"id": candidate, "revoked_grant": str(grant[0])}
+            elif action == "withdraw":
+                grant = db.execute(
+                    "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND id=%s AND active RETURNING name",
+                    (scope.tenant, scope.bot, UUID(candidate)),
+                ).fetchone()
+                if not grant:
+                    raise Conflict("Grant already withdrawn")
+                for p in proposals:
+                    if (p["manifest"] or {}).get("name") == grant[0]:
+                        p["decision"] = "rejected"
+                if stage == "published":
+                    stage = "review"
+                detail = {"revoked_grant": candidate}
             elif action == "publish":
                 if stage != "review" or not row["profile"]:
                     raise Conflict("Complete discovery and review first")
                 if any(p["status"] == "candidate" and not p["decision"] for p in proposals):
                     raise Conflict("Approve or reject every candidate before publishing")
-                db.execute(
-                    "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s",
-                    (scope.tenant, scope.bot),
-                )
+                existing = {
+                    r[0]: (r[1], r[2])
+                    for r in db.execute(
+                        "SELECT name,id,config FROM bm_grant WHERE tenant=%s AND bot=%s AND active",
+                        (scope.tenant, scope.bot),
+                    )
+                }
+                grants = {}
                 for p in proposals:
                     if p["decision"] != "approved":
                         continue
@@ -556,7 +677,22 @@ class Workspace:
                     config["origin"] = (
                         self.sites_for(scope.tenant)[row["website"]].sources[p["source"]].origin.url
                     )
-                    self.registry.publish_in_transaction(db, scope, config["name"], config)
+                    current = existing.get(config["name"])
+                    if p.get("authorized_grant") and (
+                        not current or str(current[0]) != p["authorized_grant"]
+                    ):
+                        raise Conflict("Grant withdrawn. Record a fresh owner decision.")
+                    published_grant = (
+                        current[0]
+                        if current and current[1] == config
+                        else self.registry.publish_in_transaction(db, scope, config["name"], config)
+                    )
+                    grants[config["name"]] = str(published_grant)
+                    p["authorized_grant"] = str(published_grant)
+                db.execute(
+                    "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND active AND NOT (name=ANY(%s))",
+                    (scope.tenant, scope.bot, list(grants)),
+                )
                 published, stage = revision + 1, "published"
                 db.execute(
                     "INSERT INTO bm_publication(tenant,bot,revision,snapshot) VALUES (%s,%s,%s,%s)",
@@ -564,9 +700,63 @@ class Workspace:
                         scope.tenant,
                         scope.bot,
                         published,
-                        Jsonb({"page": row["page"], "profile": row["profile"], "mapped": mapped}),
+                        Jsonb(
+                            {
+                                "page": row["page"],
+                                "profile": row["profile"],
+                                "mapped": mapped,
+                                "grants": grants,
+                            }
+                        ),
                     ),
                 )
+            elif action == "rollback":
+                if not published or target == published:
+                    raise Conflict("Choose another publication while the bot is live")
+                old = db.execute(
+                    "SELECT snapshot FROM bm_publication WHERE tenant=%s AND bot=%s AND revision=%s",
+                    (scope.tenant, scope.bot, target),
+                ).fetchone()
+                if not old:
+                    raise Conflict("Unknown publication")
+                snapshot = old[0]
+                # Restore the intersection of immutable historical grant IDs and current authority.
+                # A pre-migration snapshot cannot establish a historical grant identity.
+                previous = snapshot.get("grants", {})
+                grants = {}
+                for grant, name in db.execute(
+                    "SELECT id,name FROM bm_grant WHERE tenant=%s AND bot=%s AND active",
+                    (scope.tenant, scope.bot),
+                ).fetchall():
+                    if previous.get(name) == str(grant):
+                        grants[name] = str(grant)
+                    else:
+                        db.execute(
+                            "UPDATE bm_grant SET active=false WHERE tenant=%s AND bot=%s AND id=%s",
+                            (scope.tenant, scope.bot, grant),
+                        )
+                for p in proposals:
+                    if (
+                        p["decision"] == "approved"
+                        and (p["manifest"] or {}).get("name") not in grants
+                    ):
+                        p["decision"] = None
+                for items in snapshot["mapped"].values():
+                    for p in items:
+                        if (
+                            p["decision"] == "approved"
+                            and (p["manifest"] or {}).get("name") not in grants
+                        ):
+                            p["decision"] = "rejected"
+                snapshot["grants"] = grants
+                published = revision + 1
+                if stage == "published":
+                    stage = "review"
+                db.execute(
+                    "INSERT INTO bm_publication(tenant,bot,revision,snapshot) VALUES(%s,%s,%s,%s)",
+                    (scope.tenant, scope.bot, published, Jsonb(snapshot)),
+                )
+                detail = {"restored_from": target, "retained_tools": sorted(grants)}
             elif action == "unpublish":
                 if published is None:
                     raise Conflict("Publication unavailable")

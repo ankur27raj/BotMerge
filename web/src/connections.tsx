@@ -102,6 +102,7 @@ function RegisterSource({
     account.sites.find((s) => s.url === choice)?.url ??
     account.sites[0]?.url ??
     "";
+  const version = account.sites.find(site => site.url===website)?.versions?.[source.trim()];
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!file || !authorized || !website || busy) return;
@@ -117,7 +118,8 @@ function RegisterSource({
       const spec = await file.text();
       if (validation && validation.size > 6000)
         throw new Error("Validation receipt exceeds 6 KB.");
-      await api("/v1/sources", {
+      const result = await api<{changed_paths?:string[]}>("/v1/sources", {
+        ...(version ? {expected_version:version}:{}),
         website,
         source: source.trim(),
         origin: origin.trim(),
@@ -126,7 +128,7 @@ function RegisterSource({
         authorized,
       });
       await registered();
-      setNotice("Registered " + source.trim() + ".");
+      setNotice(version ? "Updated " + source.trim() + ". Changed paths: " + (result.changed_paths?.join(", ") || "none") : "Registered " + source.trim() + ".");
       form.reset();
       setSource("");
       setOrigin("");
@@ -220,7 +222,7 @@ function RegisterSource({
             synthetic specification for discovery.
           </label>
           <button disabled={busy || !authorized || !file}>
-            Register source
+            {version ? "Update version " + version : "Register source"}
           </button>
         </>
       ) : (

@@ -398,3 +398,71 @@ def test_dispatch_is_bound_to_active_viewer_and_publication(setup):
     with pytest.raises(Denied):
         w.registry.admit(scope, grant, lambda: calls.append(True), viewer=viewer)
     assert calls == [True]
+
+
+def test_source_versions_rollback_preserves_current_authority(setup):
+    import json
+
+    from botmerge.transport import fetch
+
+    w, provider, actor, tenant, _ = setup
+    website = next(iter(w.sites))
+    original = fetch(w.sites[website].origin, "/openapi.json", "application/json").decode()
+    spec = json.loads(original)
+    w.register_source(tenant, website, "imported", website, original, actor)
+    scope = w.create(tenant, "Versioned", website, ["imported"], actor)
+
+    def change(action, **args):
+        w.change(scope, w.get(scope)["revision"], actor, action, **args)
+
+    def review():
+        for items in w.get(scope)["mapped"].values():
+            for proposal in items:
+                if proposal["status"] == "candidate":
+                    change("decision", candidate=proposal["id"], decision="approved", attest=True)
+        change("publish")
+
+    for _ in range(3):
+        assert w.work_one()
+    review()
+    v1 = w.publication(scope)
+    active = w.registry.active(scope)
+    grant = active["imported_snapshot"][0]
+    with pytest.raises(ValueError):
+        w.register_source(tenant, website, "imported", website, "invalid", actor, expected=1)
+    assert w.publication(scope) is v1
+    spec["paths"]["/catalog/count"]["get"]["description"] += " Changed read contract."
+    replacement = json.dumps(spec)
+    result = w.register_source(tenant, website, "imported", website, replacement, actor, expected=1)
+    assert result == {"source": "imported", "version": 2, "changed_paths": ["/catalog/count"]}
+    assert provider.calls.count("profile") == 1
+    assert set(w.registry.active(scope)) == {"imported_indicator"}
+    assert w.registry.active(scope)["imported_indicator"][0] == active["imported_indicator"][0]
+    with pytest.raises(Conflict):
+        w.register_source(tenant, website, "imported", website, original, actor, expected=1)
+    provider.fail_next = True
+    assert w.work_one() and w.get(scope)["stage"] == "failed"
+    assert w.publication(scope) is v1
+    change("retry")
+    assert w.work_one()
+    review()
+    v2 = w.publication(scope)
+    assert (
+        v2["revision"] > v1["revision"]
+        and w.registry.active(scope)["imported_snapshot"][0] != grant
+    )
+    change("rollback", target=v1["revision"])
+    restored = w.publication(scope)
+    assert restored["revision"] > v2["revision"] and not w.registry.active(scope)
+    assert restored["snapshot"]["grants"] == {}
+    change("rollback", target=v2["revision"])
+    assert not w.registry.active(scope) and len(w.versions(scope)) == 4
+    with w.connect() as db:
+        assert (
+            db.execute(
+                "SELECT original FROM bm_source_history WHERE tenant=%s AND name='imported' AND version=1",
+                (tenant,),
+            ).fetchone()["original"]
+            == original
+        )
+    assert not w.versions(Scope(uuid4(), scope.bot))

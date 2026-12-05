@@ -101,3 +101,9 @@ Set `BOTMERGE_SERVICE_SECRETS` to an operator-owned private mount at server star
 ~~~
 
 The source's unmodified OAuth2 clientCredentials declaration must match the pinned token URL, scheme and scopes. The operator lists only reads and fields authorized for the bot's public audience. The owner separately reviews and approves them. Re-run discovery after changing exposure policy. Removing the file denies future service reads. Tokens stay in gateway memory. A 401 permits one refresh and replay of the approved read. A 403 is final. Issuers must accept HTTP Basic client authentication, the resource parameter and a bounded bearer-token lifetime. [Client credentials grant](https://www.rfc-editor.org/rfc/rfc6749#section-4.4) · [Resource indicators](https://www.rfc-editor.org/rfc/rfc8707#section-2)
+
+## Update and restore
+
+In **Connections**, select the verified site and enter the identifier of an imported source. Upload the replacement original and use **Update version**. The server checks the expected version and records the original bytes of the preceding revision. A changed operation loses its active grant immediately. Unchanged operations continue to serve while the owner reviews the new mapping. Changes to shared components, security requirements or the origin conservatively withdraw all affected source grants. Failed parsing leaves both the draft and publication intact.
+
+The chatbot publication panel lists historical versions. Restoring creates a new publication revision, preserves the current draft, and retains only grant IDs that are both active and present in the chosen snapshot. Older snapshots without grant identities restore knowledge only. **Active tool grants** lets an owner withdraw a live grant while discovery is running.

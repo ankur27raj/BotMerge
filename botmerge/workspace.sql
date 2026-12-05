@@ -49,3 +49,9 @@ CREATE TABLE IF NOT EXISTS bm_source (
 ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
 ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS documents jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE bm_source ADD COLUMN IF NOT EXISTS delegated jsonb;
+ALTER TABLE bm_source ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS bm_source_history (
+    tenant uuid NOT NULL, website text NOT NULL, name text NOT NULL, version int NOT NULL,
+    origin text NOT NULL, original text NOT NULL, digest text NOT NULL, actor text NOT NULL,
+    delegated jsonb, authorized_at timestamptz NOT NULL, PRIMARY KEY(tenant,website,name,version)
+);

@@ -1,5 +1,6 @@
 export interface Site {
   url: string;
+  versions?: Record<string,number>;
   sources: string[];
 }
 export interface Account {
@@ -39,6 +40,9 @@ export interface Detail extends Summary {
     gaps: string[];
   } | null;
   proposals: Proposal[];
+  versions?: number[];
+  published_revision?: number;
+  active_tools?: {name:string;id:string}[];
   widget_url?: string | null;
   embed?: string | null;
   host_url?: string | null;

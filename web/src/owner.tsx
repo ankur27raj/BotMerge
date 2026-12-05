@@ -549,6 +549,17 @@ function BotView({
                 {bot.published ? "Publish changes" : "Publish chatbot"}
               </button>
             )}
+            {bot.published && (bot.versions || []).length>1 && <label>Restore published version
+              <select value="" disabled={busy} onChange={event=>{
+                const target=Number(event.target.value);
+                if(target && window.confirm("Restore this version with only its still-authorized tools?"))
+                  void mutate("/rollback",{revision:bot.revision,target});
+              }}><option value="">Select a version</option>{bot.versions?.filter(v=>v!==bot.published_revision).map(v=><option key={v} value={v}>{v}</option>)}</select>
+            </label>}
+            {bot.published && !!bot.active_tools?.length && <details><summary>Active tool grants</summary>
+              {bot.active_tools.map(tool=><button className="secondary" key={tool.id} disabled={busy} onClick={()=>{
+                if(window.confirm("Withdraw this active grant immediately?")) void mutate("/withdraw",{revision:bot.revision,id:tool.id})
+              }}>Withdraw {tool.name}</button>)}</details>}
             {bot.published && (
               <button
                 className="secondary unpublish"

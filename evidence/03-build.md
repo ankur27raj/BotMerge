@@ -118,3 +118,7 @@ The final browser-enabled run passed all 47 tests in 19.53 s against the complet
 ### Generic service OAuth · 5 December 2026
 
 Two concurrent real MCP calls shared one client-credentials exchange. A synthetic issuer validated Basic client authentication, resource and exact scope. One 401 triggered one refresh, expiry and mounted-secret rotation each minted a new token, and a 403 triggered no retry. Removing the mount denied the next invocation before the resource received a GET. Total four token exchanges and seven authenticated resource GETs. All issued values stayed in the private fixture. The compiled manifest contained no client secret. The complete browser-enabled suite passed 48/48 in 21.15 s. No external inference requests were used.
+
+### Versioned source replacement and rollback · 5 December 2026
+
+The PostgreSQL lifecycle regression archived an original spec, rejected malformed input and a stale expected version, and withdrew a changed GET while an unchanged GET continued under its existing grant. A failed mapping preserved the last publication and the completed profile. Review and publication issued a new grant. Two subsequent rollbacks created new revisions and never resurrected either withdrawn grant. Other tenants could not list this bot's versions. The initial regression incorrectly expected even the unchanged grant to be withdrawn; its corrected assertion checks both sides of the change. Browser-enabled suite 49/49 in 20.66 s, production frontend build and type checks passed. No external requests.

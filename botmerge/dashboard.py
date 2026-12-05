@@ -43,6 +43,7 @@ class Website(Input):
 
 
 class SourceRegistration(Website):
+    expected_version: int | None = Field(default=None, ge=1)
     validation: str | None = Field(default=None, max_length=6000)
     source: str = Field(max_length=32)
     origin: str = Field(max_length=300)
@@ -62,6 +63,10 @@ class Create(Input):
 
 class Revision(Input):
     revision: int = Field(ge=1)
+
+
+class Rollback(Revision):
+    target: int = Field(ge=1)
 
 
 class Capability(Revision):
@@ -306,7 +311,13 @@ def make_dashboard(
             "owner": user["name"],
             "tenant": str(user["tenant"]),
             "sites": [
-                {"url": s.origin.url, "sources": list(s.sources)}
+                {
+                    "url": s.origin.url,
+                    "sources": list(s.sources),
+                    "versions": {
+                        name: source.version for name, source in s.sources.items() if source.version
+                    },
+                }
                 for s in workspace.sites_for(user["tenant"]).values()
             ],
         }
@@ -356,6 +367,11 @@ def make_dashboard(
             "published": public,
             "profile": r["profile"],
             "proposals": proposals,
+            "active_tools": [
+                {"name": name, "id": str(grant)} for name, (grant, _) in active.items()
+            ],
+            "published_revision": r["published_revision"],
+            "versions": workspace.versions(scope),
             "error": r["error"],
             "widget_url": f"{base}/widget/{scope.bot}" if public else None,
             "embed": f'<script defer src="{base}/embed.js" data-bot="{scope.bot}"></script>'
@@ -384,6 +400,7 @@ def make_dashboard(
             body.spec,
             user["name"],
             body.validation,
+            body.expected_version,
         )
 
     @app.post("/v1/bots", status_code=201)
@@ -437,6 +454,18 @@ def make_dashboard(
             source=body.source,
             attest=body.authorized,
         )
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/withdraw")
+    def withdraw(bot: UUID, body: Capability, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(scope, body.revision, user["name"], "withdraw", candidate=body.id)
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/rollback")
+    def rollback(bot: UUID, body: Rollback, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        workspace.change(scope, body.revision, user["name"], "rollback", target=body.target)
         return detail(scope)
 
     @app.post("/v1/bots/{bot}/{action}")
