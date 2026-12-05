@@ -266,7 +266,8 @@ def test_mcp_discovery_obeys_request_identity(registry):
             assert http.post(url, json={}).status_code == 403
 
 
-def test_config_probe_skips_network_without_dedicated_key(monkeypatch):
+def test_config_probe_skips_network_without_dedicated_key(monkeypatch, tmp_path):
+    monkeypatch.setattr("botmerge.settings._ENV_FILE", tmp_path / ".env")
     from demo.probe import main
 
     monkeypatch.delenv("BOTMERGE_GEMINI_API_KEY", raising=False)

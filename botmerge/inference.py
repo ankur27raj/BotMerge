@@ -11,6 +11,7 @@ from typing import Literal, Protocol, TypeVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from .discovery import Page, Proposal, words
+from .settings import gemini_key
 
 PROMPTS = Path(__file__).resolve().parents[1] / "config" / "prompts"
 T = TypeVar("T", bound=BaseModel)
@@ -62,7 +63,7 @@ class Gemini:
         from google import genai
         from google.genai import types
 
-        key = os.getenv("BOTMERGE_GEMINI_API_KEY")
+        key = gemini_key()
         if not key:
             raise ValueError("Set BOTMERGE_GEMINI_API_KEY locally for the billing-disabled project")
         self.model = os.getenv("BOTMERGE_GEMINI_MODEL", "gemini-3.5-flash-lite")

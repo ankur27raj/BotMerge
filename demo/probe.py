@@ -1,16 +1,16 @@
 """Check the dedicated free project with one small synthetic generation and embedding."""
 
 import json
-import os
 
 from google.genai import types
 
 from botmerge.discovery import Page
 from botmerge.inference import Gemini, understand
+from botmerge.settings import gemini_key
 
 
 def main():
-    if not os.getenv("BOTMERGE_GEMINI_API_KEY"):
+    if not gemini_key():
         print("Unavailable: BOTMERGE_GEMINI_API_KEY is unset. No provider requests made.")
         return 2
     model = Gemini()

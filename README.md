@@ -6,7 +6,7 @@ For a personal walkthrough with dashboard URLs, synthetic inputs, expected answe
 
 ## Run the owner dashboard
 
-Use Python 3.12, uv and Node 22.12 or later. Supply `BOTMERGE_GEMINI_API_KEY` in the launch environment from the dedicated billing-disabled project. The local workspace uses `gemini-3.5-flash-lite` by default.
+Use Python 3.12, uv and Node 22.12 or later. Use the dedicated billing-disabled project. Set `BOTMERGE_GEMINI_API_KEY` in the launch environment or enter one literal `BOTMERGE_GEMINI_API_KEY=...` line in the repository-root `.env`. Create the file privately with `(umask 077 && touch .env) && chmod 600 .env`, then edit it locally. Git ignores this file. The environment takes precedence. The backend and live evaluators resolve the same setting on each provider initialization, including after file rotation. The local workspace uses `gemini-3.5-flash-lite` by default.
 
 ~~~sh
 uv sync --frozen --python 3.12

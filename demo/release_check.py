@@ -23,6 +23,7 @@ from google.genai import types
 
 from botmerge.discovery import words
 from botmerge.policy import Scope
+from botmerge.settings import gemini_key
 from demo.run import endpoint
 from demo.workspace import ROOT, platform
 
@@ -103,7 +104,7 @@ def evaluate(root, port, live=False, *, exercise_rate_window=True):
         else:
             yield LlmResponse(content=types.Content(role="model", parts=simulated(packet)))
 
-    if live and not os.environ.get("BOTMERGE_GEMINI_API_KEY"):
+    if live and not gemini_key():
         raise RuntimeError("Dedicated Gemini credential missing")
     password = secrets.token_urlsafe()
     with ExitStack() as stack:

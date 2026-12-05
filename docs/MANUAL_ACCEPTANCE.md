@@ -2,11 +2,11 @@
 
 ## Start the local dashboard
 
-From the repository root, use the existing Python 3.12 environment and a fresh private data directory. The launch shell needs `BOTMERGE_GEMINI_API_KEY` from the billing-disabled project. The commands below never display it. For a new checkout, install the locked dependencies using the [README](../README.md#run-the-owner-dashboard).
+From the repository root, use the existing Python 3.12 environment and a fresh private data directory. The launch environment or private repository-root .env needs `BOTMERGE_GEMINI_API_KEY` from the billing-disabled project. The commands below never display it. For a new checkout, install the locked dependencies using the [README](../README.md#run-the-owner-dashboard).
 
 ```sh
 npm --prefix web run build
-.venv/bin/python -c 'import os, sys; sys.exit(0 if os.getenv("BOTMERGE_GEMINI_API_KEY") else "Missing BOTMERGE_GEMINI_API_KEY")' &&
+.venv/bin/python -c 'from botmerge.settings import gemini_key; import sys; sys.exit(0 if gemini_key() else "Missing BOTMERGE_GEMINI_API_KEY")' &&
   BOTMERGE_GEMINI_MODEL=gemini-3.5-flash-lite .venv/bin/python -m demo.workspace --clinic --data .botmerge/manual-acceptance
 ```
 
