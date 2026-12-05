@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from datetime import date
 from urllib.parse import quote, urlencode, urlsplit
 
 import yaml
@@ -147,11 +148,23 @@ def scalar(spec, raw, depth=0):
     }
     if set(raw) - allowed:
         raise ValueError("Unsupported input constraint")
-    return {
+    shape = {
         k: v
         for k, v in raw.items()
         if k in {"type", "enum", "minimum", "maximum", "minLength", "maxLength"}
     }
+    if typ == "string" and raw.get("format") == "date":
+        shape["format"] = "date"
+    return shape
+
+
+def iso_date(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
 
 
 def response_fields(spec, schema):
@@ -315,6 +328,8 @@ def build_target(config, args):
     path = config["path"]
     query = {}
     for k, v in args.items():
+        if config["parameters"][k]["schema"].get("format") == "date" and not iso_date(v):
+            raise ValueError("Invalid calendar date")
         s = str(v).lower() if isinstance(v, bool) else str(v)
         if not SEGMENT.fullmatch(s) or s in (".", ".."):
             raise ValueError("Unsupported parameter value")

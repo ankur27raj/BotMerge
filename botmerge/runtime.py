@@ -12,15 +12,23 @@ from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import URL
 
+from .contracts import iso_date
 from .discovery import words
 from .inference import PROMPTS
 from .knowledge import knowledge_selection
 from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
 
-_TERM = re.compile(r"(?<![\w.-])-?\d{1,5}(?:\.\d{1,6})?(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*")
+_TERM = re.compile(
+    r"(?<![\w.-])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|-?\d{1,5}(?:\.\d{1,6})?)(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*"
+)
 
 
 def permitted_terms(question, vocabulary, entries):
+    accepts_date = any(
+        parameter["schema"].get("format") == "date"
+        for _, cfg in entries.values()
+        for parameter in cfg.get("parameters", {}).values()
+    )
     choices = {
         str(value).casefold(): str(value)
         for _, cfg in entries.values()
@@ -33,6 +41,8 @@ def permitted_terms(question, vocabulary, entries):
         token = match.group()
         value = choices.get(token.casefold())
         if value is None and (token[0].isdigit() or token.startswith("-")):
+            if "-" in token[1:] and not (accepts_date and iso_date(token)):
+                continue
             value = token
         if value is not None:
             supplied.add(value)

@@ -113,3 +113,9 @@ The chatbot publication panel lists historical versions. Restoring creates a new
 ## Verify the release gates locally
 
 Run `uv run --frozen python -m demo.release_check --data /tmp/botmerge-release-01` with a fresh private directory after building the frontend. The default exercises actual HTTP, ADK, PostgreSQL and MCP with scripted model outputs, including recovery after a 60-second rate window. The redacted JSON records admission, turns, packet sizes, cache reuse and guarded release. Add `--live` with the dedicated billing-disabled credential for fresh Gemini receipts on the same knowledge and tool cases.
+
+## Run the administrative clinic fixture
+
+Start the loopback demo with `uv run --frozen python -m demo.workspace --clinic`. At the default port, the clinic site is `http://localhost:8793`. In **Connections**, select that site, enter the same API origin and import its original `/openapi.json` under a source identifier such as `calendar`. Create a Connected bot, review the GET fields and publish the reviewed draft locally. The site serves the embedded widget from the same dashboard as commerce and uses an independent SQLite appointment database.
+
+Ask about slots on 2026-12-14 and 2026-12-15. The generic executor supports documented ISO calendar dates and reviewed array projections. The synthetic data distinguishes tentative and confirmed slots. The booking POST stays excluded, and the internal note stays outside the approved field set. The deterministic integration check is `uv run --frozen pytest -q tests/test_clinic.py`.

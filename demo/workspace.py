@@ -69,7 +69,7 @@ def local_postgres(root: Path):
 
 
 @contextmanager
-def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=True):
+def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=True, clinic=False):
     configure_agent_logging()
     assets = ROOT / "web" / "dist"
     if not (assets / "index.html").is_file():
@@ -93,7 +93,16 @@ def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=Tru
                 PUBLIC_READS[key],
             )
         site = Site(sources["catalog"].origin, proof, sources)
-        workspace = Workspace(registry, {site.origin.url: site}, generator)
+        sites = {site.origin.url: site}
+        if clinic:
+            from fixtures.clinic.business import application
+
+            clinic_proof = private_value(root / "clinic-challenge")
+            clinic_app = application(root / "appointments.db", clinic_proof, base)
+            stack.enter_context(endpoint(clinic_app, port + 3))
+            clinic_origin = Origin(f"http://localhost:{port + 3}", True)
+            sites[clinic_origin.url] = Site(clinic_origin, clinic_proof.encode(), {})
+        workspace = Workspace(registry, sites, generator)
         workspace.invite_key = private_value(root / "invite-signing-key").encode()
         workspace.initialize()
         owner_name = "Workspace owner"
@@ -117,10 +126,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=ROOT / ".botmerge")
     parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument(
+        "--clinic", action="store_true", help="Also start the administrative clinic fixture"
+    )
     args = parser.parse_args()
-    if not 1024 <= args.port <= 65533:
-        parser.error("Choose an unprivileged port with two following fixture ports available")
-    with platform(args.data.resolve(), args.port) as (app, _):
+    if not 1024 <= args.port <= 65535 - (3 if args.clinic else 2):
+        parser.error("Choose an unprivileged port with the following fixture ports available")
+    with platform(args.data.resolve(), args.port, clinic=args.clinic) as (app, _):
         print(f"Dashboard: http://127.0.0.1:{args.port}/", flush=True)
         if (args.data / "owner-password").exists():
             print(
