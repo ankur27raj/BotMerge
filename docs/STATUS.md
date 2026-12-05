@@ -1,5 +1,7 @@
 # Build status
 
+**6 December · contextual routing.** The native ADK session retains up to three compact request descriptors. The model can resolve follow-ups without a website keyword match. The pre-dispatch check requires a matching operation, parameter names and values with an identifiable prior request for ambiguous inheritance. The final browser-enabled suite passed 59/59 in 27.30 s. Freeze remains on hold.
+
 **6 December · local credential configuration.** The backend and evaluators now share the same credential resolver. A private repository-root .env can supply the dedicated key across working directories. Three targeted configuration and preflight tests passed. The freeze remains on hold.
 
 **Fresh Gemini acceptance on 965c9fe — blocked before inference.** Chrome verified sign-in, source registration and ingestion of four cited passages. The live adapter stopped during domain understanding because the dedicated credential was unavailable. Zero fresh provider requests or usage receipts. The separate browser-enabled regression passed 56/56 in 27.53 s. Hold the freeze pending live acceptance and the date-only follow-up check. Education remains sealed. [Fresh attempt and baseline comparison](../evidence/2026-12-05-live-acceptance.md) · [Manual acceptance guide](MANUAL_ACCEPTANCE.md)

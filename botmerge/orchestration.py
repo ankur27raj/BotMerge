@@ -38,6 +38,8 @@ class AdkGeneration(Gemini):
         tools=(),
         after_tool=None,
         before_tool=None,
+        before_model=None,
+        after_agent=None,
         conversation=None,
     ):
         # Durable bot state and publications live in PostgreSQL. Turn state is disposable.
@@ -73,6 +75,8 @@ class AdkGeneration(Gemini):
             tools=list(tools),
             generate_content_config=config,
             before_tool_callback=before_tool,
+            before_model_callback=before_model,
+            after_agent_callback=after_agent,
             after_tool_callback=after_tool,
         )
         root = Workflow(name="onboarding", edges=[(START, agent)]) if schema else agent

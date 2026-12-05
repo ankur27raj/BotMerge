@@ -3,12 +3,14 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import re
 from contextlib import asynccontextmanager
 from uuid import UUID
 
 from google.adk.sessions import DatabaseSessionService
 from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+from google.genai import types
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import URL
 
@@ -20,6 +22,18 @@ from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
 
 _TERM = re.compile(
     r"(?<![\w.-])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|-?\d{1,5}(?:\.\d{1,6})?)(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*"
+)
+
+
+# Common grammatical and referential words preserve intent while unknown visitor
+# text stays private. This vocabulary never selects tools or authorizes arguments.
+_SYNTAX = frozenset(
+    "a an the i me my you it that this those these them they and or but not also "  # noqa: SIM905
+    "same another other instead with without change keep switch back again repeat "
+    "previous earlier last latest first second latter former one ones both either neither "
+    "next now then only except for from to as at in of on what about how which when "
+    "where why who whose does did do much many request requests option options "
+    "can could would should is was are were show use please".split()
 )
 
 
@@ -50,6 +64,56 @@ def permitted_terms(question, vocabulary, entries):
         elif token.casefold() in vocabulary:
             terms.append(token.casefold())
     return terms, supplied
+
+
+def validate_turn_arguments(name, arguments, supplied, keywords, history, terms=()):
+    """Return False for ambiguous provenance. Reject unwitnessed values outright."""
+    inherited = {
+        key: value
+        for key, value in arguments.items()
+        if str(value) not in supplied and str(value).lower() not in keywords
+    }
+    if not inherited:
+        return True
+    if supplied - {str(value) for value in arguments.values()}:
+        raise Denied("Argument was not supplied by the visitor")
+
+    reads = [turn for turn in history if turn.get("read", {}).get("name") == name]
+
+    def matches(turn):
+        prior = turn["read"]["arguments"]
+        return all(
+            key in prior and type(prior[key]) is type(value) and prior[key] == value
+            for key, value in inherited.items()
+        )
+
+    if not any(matches(turn) for turn in reads):
+        raise Denied("Argument was not supplied by the visitor")
+    if all(matches(turn) for turn in reads):
+        return True
+
+    # ADK has already selected the intent, operation and arguments. An ordinal,
+    # an immediate singular reference or a uniquely named prior subject can
+    # witness which earlier argument set the visitor actually referred to.
+    positions = {"first": 0, "second": 1, "last": -1, "latest": -1, "previous": -1}
+    anchors = [positions[word] for word in terms if word in positions]
+    if anchors:
+        return all(-len(reads) <= i < len(reads) and matches(reads[i]) for i in anchors)
+    identified = [
+        turn
+        for turn in reads
+        if any(
+            str(value) in supplied and turn["read"]["arguments"].get(key) == value
+            for key, value in arguments.items()
+        )
+    ]
+    if identified and all(matches(turn) for turn in identified):
+        return True
+    named = [turn for turn in reads if set(keywords).intersection(turn.get("terms", []))]
+    if named and all(matches(turn) for turn in named):
+        return True
+    singular = {"it", "again", "same"}
+    return bool(set(terms) & singular and history[-1] is reads[-1] and matches(reads[-1]))
 
 
 class Runtime:
@@ -168,27 +232,48 @@ class Runtime:
                 answer="The published sources disagree on this policy.", citations=conflicts
             )
             return result, revision, None
-        if not keywords:
-            return result, revision, None
-        # Only source vocabulary, bounded numerical inputs and exact declared enum choices leave the host.
-        terms, supplied = permitted_terms(question, vocabulary, entries)
-        packet = {
-            "terms_in_order": terms,
-            "unmatched_content_terms": len(query_words - set(keywords)),
-            "business_tasks": [
-                j["task"] for j in publication["snapshot"]["profile"]["journeys"][:4]
-            ],
-            "evidence": [
-                {
-                    "id": i,
-                    "text": page.passages[i],
-                    "source_type": "owner document"
-                    if page.citations and page.citations[i].startswith("Document · ")
-                    else "website",
-                }
-                for i in selected
-            ],
-        }
+        # Retain conversational syntax alongside approved source vocabulary. This list
+        # controls disclosure only. No token selects a route or grants an argument.
+        terms, supplied = permitted_terms(question, vocabulary | _SYNTAX, entries)
+        record: dict = {"terms": terms}
+        history: list[dict] = []
+        state_key = "recent_requests"
+
+        def prepare(callback_context, llm_request):
+            # ADK session state contains only completed request descriptors. Keep earlier
+            # knowledge text, provider prose, credentials and tool results out of context.
+            history.extend(callback_context.state.get(state_key, [])[-3:])
+            for turn in reversed(history):
+                passage = turn.get("passage")
+                if len(selected) < 3 and passage is not None and passage not in selected:
+                    selected.append(passage)
+            packet = {
+                "terms_in_order": terms,
+                "unmatched_content_terms": len(query_words - set(keywords) - _SYNTAX),
+                "request_history": history,
+                "business_tasks": [
+                    j["task"] for j in publication["snapshot"]["profile"]["journeys"][:4]
+                ],
+                "evidence": [
+                    {
+                        "id": i,
+                        "text": page.passages[i],
+                        "source_type": "owner document"
+                        if page.citations and page.citations[i].startswith("Document · ")
+                        else "website",
+                    }
+                    for i in selected
+                ],
+            }
+            llm_request.contents = [
+                types.Content(role="user", parts=[types.Part.from_text(text=json.dumps(packet))])
+            ]
+
+        def remember(callback_context):
+            if record.get("ambiguous_reference"):
+                record.pop("passage", None)
+            callback_context.state[state_key] = [*history[-2:], record]
+
         grant: UUID | DelegatedRelease | None = None
         used: set[str] = set()
         citations = []
@@ -198,6 +283,7 @@ class Runtime:
             """Use a relevant source passage in the answer. Supply its numbered evidence ID."""
             if passage not in selected:
                 raise Denied("Unknown evidence")
+            record["passage"] = passage
             citations.append(page.citations[passage] if page.citations else page.url)
             answers.append(page.passages[passage])
             return {"completed": True}
@@ -209,22 +295,44 @@ class Runtime:
                 for _, cfg in entries.values()
             ):
                 raise Denied("Unknown parameter")
+            record["missing_parameter"] = parameter
             result.update(kind="clarify", answer=f"Which {parameter} should I use?")
             return {"completed": True}
 
+        def clarify_reference() -> dict:
+            """Ask the visitor to identify the earlier request or option they mean."""
+            record["ambiguous_reference"] = True
+            result.update(kind="clarify", answer="Which earlier request or option do you mean?")
+            return {"completed": True}
+
+        ambiguous = False
+
         def before(tool, args, tool_context):
+            nonlocal ambiguous
+            if tool.name not in entries and tool.name not in {
+                "cite",
+                "clarify",
+                "clarify_reference",
+            }:
+                raise Denied("Unknown tool")
             category = "live" if tool.name in entries else "local"
             if category in used or len(used) >= 2:
                 raise Denied("Turn limit reached")
             used.add(category)
-            if category == "live" and any(
-                str(v) not in supplied and str(v).lower() not in keywords for v in args.values()
+            if category == "live" and not validate_turn_arguments(
+                tool.name, args, supplied, keywords, history, terms
             ):
-                raise Denied("Argument was not supplied by the visitor")
+                ambiguous = True
+                clarify_reference()
+                tool_context.actions.skip_summarization = True
+                return {"completed": True}  # A callback result bypasses MCP dispatch.
+            return None
 
         def after(tool, args, tool_context, tool_response):
             nonlocal grant
             tool_context.actions.skip_summarization = True
+            if ambiguous:
+                return {"completed": True}
             if tool.name in entries:
                 if tool_response.get("isError") or not tool_response.get("structuredContent"):
                     if (tool_response.get("structuredContent") or {}).get(
@@ -238,6 +346,7 @@ class Runtime:
                     raise Denied("Grant changed")
                 if entries[tool.name][1].get("delegated"):
                     grant = DelegatedRelease(grant, data["binding"])
+                record["read"] = {"name": tool.name, "arguments": dict(args)}
                 citations.append(tool.name)
                 cfg = entries[tool.name][1]
                 if cfg.get("attribution"):
@@ -276,9 +385,11 @@ class Runtime:
                 with workspace.inference(scope) as generator:
                     await generator.run(
                         "chat",
-                        packet,
+                        {"terms_in_order": terms},
                         (PROMPTS / "chat.txt").read_text(),
-                        tools=[toolset, cite, clarify],
+                        tools=[toolset, cite, clarify, clarify_reference],
+                        before_model=prepare,
+                        after_agent=remember,
                         conversation=conversation,
                         before_tool=before,
                         after_tool=after,
@@ -286,6 +397,8 @@ class Runtime:
             finally:
                 self.headers.pop(conversation[2], None)
                 credentials.pop(auth, None)
+        if ambiguous:
+            return result, revision, None
         if answers:
             result.update(
                 kind="combined"

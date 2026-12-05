@@ -309,3 +309,33 @@ def test_prioritize_authoritative_claim_but_keep_applicable_exception():
         [],
         ["Document · A", "Document · B"],
     )
+
+
+def test_inherited_arguments_require_one_successful_request_on_the_same_operation():
+    from botmerge.policy import Denied
+    from botmerge.runtime import validate_turn_arguments
+
+    history = [
+        {"read": {"name": "lookup", "arguments": {"code": "AA", "period": 1}}},
+        {"read": {"name": "lookup", "arguments": {"code": "BB", "period": 2}}},
+        {"missing_parameter": "period"},
+    ]
+    assert validate_turn_arguments(
+        "lookup", {"code": "AA", "period": 3}, {"3"}, [], history, ["first"]
+    )
+    assert validate_turn_arguments(
+        "lookup", {"code": "BB", "period": 2}, set(), [], history, ["second"]
+    )
+    assert not validate_turn_arguments(
+        "lookup", {"code": "BB", "period": 2}, set(), [], history, ["one", "of", "those"]
+    )
+    assert validate_turn_arguments("lookup", {"code": "AA", "period": 1}, {"AA"}, [], history)
+    for name, args, current, prior in [
+        ("other", {"code": "AA"}, set(), history),
+        ("lookup", {"other_key": "AA"}, set(), history),
+        ("lookup", {"code": "AA", "period": 2}, set(), history),
+        ("lookup", {"code": "AA", "period": 1}, {"3"}, history),
+        ("lookup", {"code": "AA"}, set(), []),
+    ]:
+        with pytest.raises(Denied):
+            validate_turn_arguments(name, args, current, [], prior)

@@ -35,6 +35,16 @@ def test_calendar_date_arguments():
 
 
 def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path, monkeypatch):
+    from botmerge import mcp_runtime
+
+    fetch = mcp_runtime.fetch
+    reads = []
+
+    def observed_fetch(*args, **kwargs):
+        reads.append(args[1])
+        return fetch(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_runtime, "fetch", observed_fetch)
     packets = []
 
     async def scripted(model, request, stream=False):
@@ -65,7 +75,19 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
         else:
             terms = packet["terms_in_order"]
             day = next((word for word in terms if word.startswith("2026-")), None)
-            if day:
+            history = packet["request_history"]
+            if "repeat" in terms:
+                assert history[-1]["read"]["name"] == "calendar_availability"
+                day = history[-1]["read"]["arguments"]["day"]
+            if "those" in terms:
+                assert len({h["read"]["arguments"]["day"] for h in history if "read" in h}) == 2
+                # Deliberately guess a real prior value. The application must clarify before dispatch.
+                parts = [
+                    types.Part.from_function_call(
+                        name="calendar_availability", args={"day": "2026-12-14"}
+                    )
+                ]
+            elif day:
                 parts = [
                     types.Part.from_function_call(name="calendar_availability", args={"day": day})
                 ]
@@ -150,7 +172,8 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
         )
         with sqlite3.connect(tmp_path / "appointments.db") as db:
             db.execute("UPDATE availability SET start='11:25' WHERE day='2026-12-15'")
-        second = ask("Which appointment slots are available on 2026-12-15?")
+        second = ask("And 2026-12-15?")
+        assert packets[-1]["request_history"][-1]["read"]["arguments"] == {"day": "2026-12-14"}
         assert (
             second["kind"] == "live"
             and "11:25" in second["answer"]
@@ -160,10 +183,25 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             "calendar_availability" in first["citations"]
             and "calendar_availability" in second["citations"]
         )
-        assert ask("Show appointment slots")["kind"] == "clarify"
+        assert "11:25" in ask("Repeat it")["answer"]
+        before_ambiguous = len(reads)
+        assert before_ambiguous > 0
+        assert ask("Use one of those")["kind"] == "clarify"
+        assert len(reads) == before_ambiguous
+
         hours = ask("When does the reception desk open on weekdays?")
         assert "eight" in hours["answer"] and hours["citations"] == [clinic + "/hours"]
+        assert "read" in packets[-1]["request_history"][0]
         assert "await confirmation" in ask("What are tentative slots?")["answer"]
+        # The same publication is visible to a fresh viewer, with an independent ADK history.
+        fresh = urlsplit(owner.get(path).json()["host_url"])
+        new_token = viewer.post(
+            widget + "/sessions", json={"invite": parse_qs(fresh.fragment)["bm-invite"][0]}
+        ).json()["token"]
+        viewer.headers["Authorization"] = "Bearer " + new_token
+        assert ask("Show appointment slots")["kind"] == "clarify"
+        assert packets[-1]["request_history"] == []
+        viewer.headers["Authorization"] = "Bearer " + token
         with workspace.connect() as db:
             events = db.execute("SELECT event_data FROM events").fetchall()
             db.execute(
@@ -176,7 +214,7 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             ).status_code
             == 403
         )
-        assert len(packets) == calls == 7
+        assert len(packets) == calls == 9
         serialized = repr([first, second, packets, events])
         assert "fixture-private" not in serialized and "internal_note" not in serialized
         assert "11:25" not in repr([packets, events])
