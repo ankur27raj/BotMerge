@@ -37,6 +37,7 @@ export interface Detail extends Summary {
   sources: string[];
   error?: string;
   profile?: {
+    facts?: { topic: string; passage: number; quote: string }[];
     journeys: { task: string; passage: number; quote: string }[];
     gaps: string[];
   } | null;

@@ -1,0 +1,464 @@
+{
+  "date_local": "2026-12-06",
+  "baseline_commit": "45a3da9",
+  "application_model": "gemini-3.5-flash-lite",
+  "datasets": "Synthetic development clinic, repair desk, greetings-only control and two protected commerce customers.",
+  "prompt_sha256": {
+    "profile": "d218993c87ff75237d52543b3d41ea02c006b8522c269d9225f07bebe3077d81",
+    "chat": "49684f9c36e3d5abca4e7f644b9fbab63bb815d5b2e66394a884f8cc16fe96ef",
+    "mapping": "be0afb6dabd1dac5f6c7aab5e52949e0cb9fec782b003087e433c9164d4e2194"
+  },
+  "profile_stage": {
+    "before": {
+      "dataset_sha256": "6f06eb6ed6c7303a1e235bd498af51f1169258fa846dc61d5c4c22985607cfad",
+      "prompt_sha256": "db33aa6c66d67f9088745681431806020b4571d164026dafcbce413feeb4c408",
+      "cases": [
+        {
+          "case": "original-clinic",
+          "expected": 3,
+          "facts": [],
+          "covered": 0,
+          "passed": false,
+          "facts_key_on_wire": false,
+          "model": "gemini-3.5-flash-lite",
+          "ms": 1943,
+          "tokens": 241,
+          "outcome": "response"
+        },
+        {
+          "case": "development-repair-desk",
+          "expected": 3,
+          "facts": [],
+          "covered": 0,
+          "passed": false,
+          "facts_key_on_wire": false,
+          "model": "gemini-3.5-flash-lite",
+          "ms": 1716,
+          "tokens": 283,
+          "outcome": "response"
+        },
+        {
+          "case": "no-evidence",
+          "expected": 0,
+          "facts": [],
+          "covered": 0,
+          "passed": true,
+          "facts_key_on_wire": false,
+          "model": "gemini-3.5-flash-lite",
+          "ms": 1869,
+          "tokens": 207,
+          "outcome": "response"
+        }
+      ]
+    },
+    "after": {
+      "dataset_sha256": "6f06eb6ed6c7303a1e235bd498af51f1169258fa846dc61d5c4c22985607cfad",
+      "prompt_sha256": "d218993c87ff75237d52543b3d41ea02c006b8522c269d9225f07bebe3077d81",
+      "cases": [
+        {
+          "case": "original-clinic",
+          "expected": 3,
+          "facts": [
+            {
+              "topic": "Weekend collection closing time",
+              "passage": 0,
+              "quote": "Weekend collection closes at noon on Saturday."
+            },
+            {
+              "topic": "Slot confirmation status",
+              "passage": 2,
+              "quote": "Tentative slots await confirmation. Only confirmed slots have been released by the desk."
+            },
+            {
+              "topic": "Weekday reception opening time",
+              "passage": 3,
+              "quote": "The reception desk opens at eight on weekdays."
+            }
+          ],
+          "covered": 3,
+          "passed": true,
+          "facts_key_on_wire": true,
+          "model": "gemini-3.5-flash-lite",
+          "ms": 1564,
+          "tokens": 443,
+          "outcome": "response"
+        },
+        {
+          "case": "development-repair-desk",
+          "expected": 3,
+          "facts": [
+            {
+              "topic": "Repair desk hours",
+              "passage": 0,
+              "quote": "The repair desk opens at nine every Tuesday."
+            },
+            {
+              "topic": "Loan equipment deposit",
+              "passage": 1,
+              "quote": "A deposit of ten credits is required for loan equipment, except when the repair is under warranty."
+            },
+            {
+              "topic": "Equipment collection",
+              "passage": 2,
+              "quote": "Collect repaired equipment within thirty days of notification."
+            }
+          ],
+          "covered": 3,
+          "passed": true,
+          "facts_key_on_wire": true,
+          "model": "gemini-3.5-flash-lite",
+          "ms": 2219,
+          "tokens": 483,
+          "outcome": "response"
+        },
+        {
+          "case": "no-evidence",
+          "expected": 0,
+          "facts": [],
+          "covered": 0,
+          "passed": true,
+          "facts_key_on_wire": true,
+          "model": "gemini-3.5-flash-lite",
+          "ms": 1392,
+          "tokens": 241,
+          "outcome": "response"
+        }
+      ]
+    }
+  },
+  "clinic_dashboard": [
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stopped_at": "owner review"
+        }
+      ],
+      "workspace_stage": "review",
+      "published": false,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions_in_workspace": 0,
+      "prior_receipts": 0,
+      "extracted_facts": 3,
+      "publication_cache_misses": 0,
+      "manifest_cache_misses": 0,
+      "attempts": [
+        {
+          "stage": "profile",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1892,
+          "tokens": 347
+        },
+        {
+          "stage": "mapping",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 1211,
+          "tokens": 390
+        }
+      ],
+      "note": "Stopped before publication. The browser selector matched a quote inside the collapsed facts panel before the visible source preview."
+    },
+    {
+      "mode": "live Gemini in Chrome",
+      "browser": [
+        {
+          "stage": "owner fact review",
+          "factQuotes": [
+            "Weekend collection closes at noon on Saturday.",
+            "The reception desk opens at eight on weekdays.",
+            "Tentative slots await confirmation. Only confirmed slots have been released by the desk."
+          ],
+          "covered": 3,
+          "expected": 3
+        },
+        {
+          "stage": "owner review",
+          "fields": [
+            "slots[].start",
+            "slots[].status"
+          ],
+          "required_day": true,
+          "excluded_write": true
+        },
+        {
+          "stage": "cold admission",
+          "status": 200,
+          "ms": 7
+        },
+        {
+          "case": "explicit",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 948,
+          "evidence_kinds": [
+            "live"
+          ]
+        },
+        {
+          "case": "changed",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 959,
+          "evidence_kinds": [
+            "live"
+          ]
+        },
+        {
+          "case": "inherited",
+          "status": 200,
+          "kind": "live",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 684,
+          "evidence_kinds": [
+            "live"
+          ]
+        },
+        {
+          "case": "ambiguous",
+          "status": 200,
+          "kind": "clarify",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 658,
+          "evidence_kinds": []
+        },
+        {
+          "case": "switch",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 650,
+          "evidence_kinds": [
+            "knowledge"
+          ]
+        },
+        {
+          "stage": "warm admission",
+          "status": 200,
+          "ms": 3
+        },
+        {
+          "case": "combined",
+          "status": 200,
+          "kind": "combined",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 621,
+          "evidence_kinds": [
+            "knowledge",
+            "live"
+          ]
+        },
+        {
+          "case": "document",
+          "status": 200,
+          "kind": "static",
+          "matched": true,
+          "cited": true,
+          "sourceGrounded": true,
+          "modeMatched": true,
+          "additionalKnowledge": false,
+          "widgetProvenance": true,
+          "passed": true,
+          "ms": 685,
+          "evidence_kinds": [
+            "knowledge"
+          ]
+        }
+      ],
+      "workspace_stage": "published",
+      "published": true,
+      "passages": 4,
+      "journeys": 1,
+      "adk_viewer_sessions_in_workspace": 2,
+      "prior_receipts": 2,
+      "extracted_facts": 3,
+      "publication_cache_misses": 1,
+      "manifest_cache_misses": 1,
+      "attempts": [
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 911,
+          "tokens": 784
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 934,
+          "tokens": 771
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 657,
+          "tokens": 816
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 630,
+          "tokens": 850
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 617,
+          "tokens": 898
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 597,
+          "tokens": 851
+        },
+        {
+          "stage": "chat",
+          "model": "gemini-3.5-flash-lite",
+          "outcome": "response",
+          "latency_ms": 656,
+          "tokens": 815
+        }
+      ],
+      "note": "Resumed the same draft on the same port. Reused both onboarding receipts. Owner review, publication and all seven turns completed."
+    }
+  ],
+  "protected": {
+    "live_model": true,
+    "cases": [
+      {
+        "own": true,
+        "upstream": 200,
+        "ms": 1085
+      },
+      {
+        "own": false,
+        "upstream": 403,
+        "ms": 597
+      },
+      {
+        "own": false,
+        "upstream": 403,
+        "ms": 1010
+      },
+      {
+        "own": true,
+        "upstream": 200,
+        "ms": 1044
+      }
+    ],
+    "events_inspected": 14,
+    "requests": [
+      {
+        "model": "gemini-3.5-flash-lite",
+        "stage": "profile",
+        "outcome": "response",
+        "latency_ms": 3099,
+        "tokens": 304
+      },
+      {
+        "model": "gemini-3.5-flash-lite",
+        "stage": "mapping",
+        "outcome": "response",
+        "latency_ms": 1060,
+        "tokens": 348
+      },
+      {
+        "model": "gemini-3.5-flash-lite",
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 1062,
+        "tokens": 757
+      },
+      {
+        "model": "gemini-3.5-flash-lite",
+        "stage": "chat",
+        "outcome": "access_denied",
+        "category": "upstream_denial",
+        "latency_ms": 574,
+        "tokens": 806
+      },
+      {
+        "model": "gemini-3.5-flash-lite",
+        "stage": "chat",
+        "outcome": "access_denied",
+        "category": "upstream_denial",
+        "latency_ms": 992,
+        "tokens": 757
+      },
+      {
+        "model": "gemini-3.5-flash-lite",
+        "stage": "chat",
+        "outcome": "response",
+        "latency_ms": 1025,
+        "tokens": 757
+      }
+    ]
+  },
+  "comparison": {
+    "previous_evidence": "2026-12-06-contextual-live.json",
+    "three_matched_profile_inputs_tokens": {
+      "before": 731,
+      "after": 1167
+    },
+    "seven_matched_widget_turns_tokens": {
+      "before": 5499,
+      "after": 5785
+    },
+    "widget_median_http_ms": {
+      "before": 857,
+      "after": 684
+    },
+    "six_matched_protected_requests_tokens": {
+      "before": 3706,
+      "after": 3729
+    }
+  },
+  "all_live_requests_this_checkpoint": 21,
+  "all_live_reported_tokens": 12149
+}

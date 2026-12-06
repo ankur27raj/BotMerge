@@ -43,6 +43,12 @@ class Profile(Strict):
     gaps: list[str] = Field(max_length=8)
 
 
+class ExtractedProfile(Profile):
+    """New inferences must report an extraction result. Archived profiles may omit it."""
+
+    facts: list[Fact] = Field(max_length=16)
+
+
 class Mapping(Strict):
     path: str
     status: Literal["candidate", "clarify", "excluded"]
@@ -153,10 +159,14 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
     payload: dict = {"passages": selected}
     if description:
         payload["owner_description"] = description
-    profile = generator.generate("profile", payload, Profile)
+    profile = generator.generate("profile", payload, ExtractedProfile)
     evidence: list[Journey | Fact] = [*profile.journeys, *profile.facts]
     for journey in evidence:
-        if journey.passage >= len(selected) or journey.quote not in page.passages[journey.passage]:
+        if (
+            journey.passage >= len(selected)
+            or not journey.quote.strip()
+            or journey.quote not in selected[journey.passage]
+        ):
             raise ValueError("Unverified profile citation")
     return profile
 

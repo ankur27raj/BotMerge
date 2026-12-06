@@ -551,6 +551,17 @@ function BotView({
                   <blockquote>{j.quote}</blockquote>
                 </div>
               ))}
+              <details>
+                <summary>Extracted facts ({bot.profile.facts?.length ?? 0})</summary>
+                <ul>
+                  {bot.profile.facts?.map((fact, i) => (
+                    <li key={i}>
+                      <strong>{fact.topic}</strong>
+                      <blockquote>{fact.quote}</blockquote>
+                    </li>
+                  ))}
+                </ul>
+              </details>
               {bot.profile.gaps.length > 0 && (
                 <details>
                   <summary>Knowledge gaps ({bot.profile.gaps.length})</summary>

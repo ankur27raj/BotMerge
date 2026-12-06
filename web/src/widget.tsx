@@ -9,9 +9,16 @@ import { api, textError, webLink } from "./api";
 import { HostBinding } from "./host-binding";
 import { Alert, Brand } from "./common";
 
+interface AnswerPart {
+  kind: "knowledge" | "live";
+  text: string;
+  citations: string[];
+}
+
 interface Reply {
+  parts?: AnswerPart[];
   answer: string;
-  kind: "static" | "live" | "combined" | "abstain";
+  kind: "static" | "live" | "combined" | "abstain" | "direct" | "clarify";
   citations: string[];
 }
 type Message = {
@@ -19,6 +26,7 @@ type Message = {
   text: string;
   kind?: Reply["kind"];
   citations?: string[];
+  parts?: AnswerPart[];
 };
 
 export function Chat({ botId }: { botId: string }) {
@@ -91,6 +99,7 @@ export function Chat({ botId }: { botId: string }) {
           text: result.answer,
           kind: result.kind,
           citations: result.citations,
+          parts: result.parts,
         },
       ]);
     } catch (err) {
@@ -135,27 +144,32 @@ export function Chat({ botId }: { botId: string }) {
             key={i}
             aria-label={m.side === "question" ? "You" : "Assistant"}
           >
-            <p>{m.text}</p>
             {(m.kind === "live" || m.kind === "combined") && (
               <span className="answer-source">Live API result</span>
             )}
-            {m.citations?.map((c, j) =>
-              webLink(c) ? (
-                <a
-                  key={j}
-                  href={webLink(c)}
-                  className="answer-source"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Website source{m.citations!.length > 1 ? " " + (j + 1) : ""}
-                </a>
-              ) : (
-                <span key={j} className="answer-source">
-                  {c}
-                </span>
-              ),
-            )}
+            {m.parts?.length || m.citations?.length ? (
+              (m.parts ?? [{
+                text: m.text,
+                kind: m.kind === "static" ? "knowledge" : m.kind,
+                citations: m.citations ?? [],
+              }]).map((part, j) => (
+                <div key={j} data-evidence-kind={part.kind}>
+                  <p>{part.text}</p>
+                  {part.citations.map((citation, k) => {
+                    const href = webLink(citation);
+                    if (!href) return <span key={k} className="answer-source">{citation}</span>;
+                    const label = part.kind === "live" ? "API source"
+                      : part.kind === "knowledge" ? "Website source" : "Source";
+                    return (
+                      <a key={k} href={href} className="answer-source"
+                        target="_blank" rel="noopener noreferrer">
+                        {label}
+                      </a>
+                    );
+                  })}
+                </div>
+              ))
+            ) : <p>{m.text}</p>}
           </article>
         ))}
         {!token && !error && <p role="status">Opening chat…</p>}

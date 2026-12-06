@@ -1,0 +1,37 @@
+[
+  {
+    "id": "original-clinic",
+    "description": "Visitors check appointment slot start times and tentative or confirmed status for a date. Reception also answers collection and opening-hours questions.",
+    "passages": [
+      "Weekend collection closes at noon on Saturday.",
+      "Visitors can check appointment slots for a selected date.",
+      "Tentative slots await confirmation. Only confirmed slots have been released by the desk.",
+      "The reception desk opens at eight on weekdays."
+    ],
+    "required": [
+      {"passage": 0, "phrases": ["noon", "Saturday"]},
+      {"passage": 2, "phrases": ["Tentative slots await confirmation"]},
+      {"passage": 3, "phrases": ["eight", "weekdays"]}
+    ]
+  },
+  {
+    "id": "development-repair-desk",
+    "description": "Customers ask about the repair service.",
+    "passages": [
+      "The repair desk opens at nine every Tuesday.",
+      "A deposit of ten credits is required for loan equipment, except when the repair is under warranty.",
+      "Collect repaired equipment within thirty days of notification."
+    ],
+    "required": [
+      {"passage": 0, "phrases": ["nine", "Tuesday"]},
+      {"passage": 1, "phrases": ["ten credits", "except", "under warranty"]},
+      {"passage": 2, "phrases": ["thirty days", "notification"]}
+    ]
+  },
+  {
+    "id": "no-evidence",
+    "description": "An owner hopes to offer overnight delivery in the future.",
+    "passages": ["Welcome!", "Learn more."],
+    "required": []
+  }
+]

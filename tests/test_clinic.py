@@ -46,12 +46,14 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
 
     monkeypatch.setattr(mcp_runtime, "fetch", observed_fetch)
     packets = []
+    fake_quote = False
 
     async def scripted(model, request, stream=False):
         packet = json.loads(request.contents[-1].parts[0].text)
         packets.append(packet)
         if "passages" in packet:
             payload = {
+                "facts": [],
                 "journeys": [
                     {"task": "List appointment slots", "quote": packet["passages"][0], "passage": 0}
                 ],
@@ -96,7 +98,13 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             else:
                 parts = [
                     types.Part.from_function_call(
-                        name="cite", args={"passage": packet["evidence"][0]["id"]}
+                        name="cite",
+                        args={
+                            "passage": packet["evidence"][0]["id"],
+                            "quote": "Invented quotation"
+                            if fake_quote
+                            else packet["evidence"][0]["text"],
+                        },
                     )
                 ]
         yield LlmResponse(content=types.Content(role="model", parts=parts))
@@ -170,6 +178,13 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
         assert first["kind"] == "live" and all(
             v in first["answer"] for v in ("09:15", "14:30", "tentative", "confirmed")
         )
+        assert first["parts"] == [
+            {
+                "kind": "live",
+                "text": first["answer"],
+                "citations": ["calendar_availability", "Administrative appointment desk", clinic],
+            }
+        ]
         with sqlite3.connect(tmp_path / "appointments.db") as db:
             db.execute("UPDATE availability SET start='11:25' WHERE day='2026-12-15'")
         second = ask("And 2026-12-15?")
@@ -191,6 +206,9 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
 
         hours = ask("When does the reception desk open on weekdays?")
         assert "eight" in hours["answer"] and hours["citations"] == [clinic + "/hours"]
+        assert hours["parts"] == [
+            {"kind": "knowledge", "text": hours["answer"], "citations": [clinic + "/hours"]}
+        ]
         assert "read" in packets[-1]["request_history"][0]
         assert "await confirmation" in ask("What are tentative slots?")["answer"]
         # The same publication is visible to a fresh viewer, with an independent ADK history.
@@ -201,6 +219,11 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
         viewer.headers["Authorization"] = "Bearer " + new_token
         assert ask("Show appointment slots")["kind"] == "clarify"
         assert packets[-1]["request_history"] == []
+        fake_quote = True
+        rejected = viewer.post(widget + "/messages", json={"question": "When does the desk open?"})
+        assert rejected.is_error and not {"answer", "parts", "citations"}.intersection(
+            rejected.json()
+        )
         viewer.headers["Authorization"] = "Bearer " + token
         with workspace.connect() as db:
             events = db.execute("SELECT event_data FROM events").fetchall()
@@ -214,7 +237,7 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             ).status_code
             == 403
         )
-        assert len(packets) == calls == 9
+        assert len(packets) == calls == 10
         serialized = repr([first, second, packets, events])
         assert "fixture-private" not in serialized and "internal_note" not in serialized
         assert "11:25" not in repr([packets, events])

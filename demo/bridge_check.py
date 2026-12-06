@@ -275,8 +275,15 @@ async def evaluate(root, live=False):
                     )
                     if own:
                         assert result["kind"] == "live" and status in result["answer"]
+                        assert result["parts"] == [
+                            {
+                                "kind": "live",
+                                "text": result["answer"],
+                                "citations": result["citations"],
+                            }
+                        ]
                     else:
-                        assert "answer" not in result
+                        assert not {"answer", "parts", "citations"}.intersection(result)
                     report["cases"].append(
                         {
                             "own": own,

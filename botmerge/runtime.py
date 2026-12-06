@@ -212,7 +212,7 @@ class Runtime:
             )
         )
         keywords = sorted(query_words & vocabulary)
-        result = {
+        result: dict = {
             "kind": "abstain",
             "answer": "The published sources do not establish an answer.",
             "citations": [],
@@ -276,16 +276,20 @@ class Runtime:
 
         grant: UUID | DelegatedRelease | None = None
         used: set[str] = set()
-        citations = []
-        answers = []
+        parts: list[dict] = []
 
-        def cite(passage: int) -> dict:
-            """Use a relevant source passage in the answer. Supply its numbered evidence ID."""
-            if passage not in selected:
+        def cite(passage: int, quote: str) -> dict:
+            """Add knowledge that answers a requested detail. Provide its evidence ID and exact
+            supporting words. A passage that merely describes a read cannot supply its result.
+            """
+            if passage not in selected or not quote.strip() or quote not in page.passages[passage]:
                 raise Denied("Unknown evidence")
             record["passage"] = passage
-            citations.append(page.citations[passage] if page.citations else page.url)
-            answers.append(page.passages[passage])
+            source = page.citations[passage] if page.citations else page.url
+            # Keep the full source passage so a partial quote cannot remove its qualifications.
+            parts.append(
+                {"kind": "knowledge", "text": page.passages[passage], "citations": [source]}
+            )
             return {"completed": True}
 
         def clarify(parameter: str) -> dict:
@@ -347,18 +351,17 @@ class Runtime:
                 if entries[tool.name][1].get("delegated"):
                     grant = DelegatedRelease(grant, data["binding"])
                 record["read"] = {"name": tool.name, "arguments": dict(args)}
-                citations.append(tool.name)
+                sources = [tool.name]
                 cfg = entries[tool.name][1]
                 if cfg.get("attribution"):
-                    citations.append(
+                    sources.append(
                         " · ".join(filter(None, [cfg["attribution"], cfg.get("license")]))
                     )
-                    citations.append(cfg["origin"])
-                answers.append(
-                    " · ".join(
-                        f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in data["data"].items()
-                    )
+                    sources.append(cfg["origin"])
+                text = " · ".join(
+                    f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in data["data"].items()
                 )
+                parts.append({"kind": "live", "text": text, "citations": sources})
             return {"completed": True}
 
         generation = hashlib.sha256(
@@ -399,14 +402,11 @@ class Runtime:
                 credentials.pop(auth, None)
         if ambiguous:
             return result, revision, None
-        if answers:
+        if parts:
             result.update(
-                kind="combined"
-                if grant and "local" in used and len(answers) > 1
-                else "live"
-                if grant
-                else "static",
-                answer=" ".join(answers),
-                citations=citations,
+                kind="combined" if len(parts) == 2 else "live" if grant else "static",
+                answer=" ".join(part["text"] for part in parts),
+                citations=[source for part in parts for source in part["citations"]],
+                parts=parts,
             )
         return result, revision, grant

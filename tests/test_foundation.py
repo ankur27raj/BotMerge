@@ -10,7 +10,16 @@ import pgserver
 import pytest
 
 from botmerge.discovery import Page, approve, discover
-from botmerge.inference import Journey, Mapping, Mappings, Profile, map_candidates, understand
+from botmerge.inference import (
+    ExtractedProfile,
+    Fact,
+    Journey,
+    Mapping,
+    Mappings,
+    Profile,
+    map_candidates,
+    understand,
+)
 from botmerge.policy import Denied, Registry, Scope
 from botmerge.transport import FetchDenied, Origin, check_path, permitted_address
 from demo.run import demonstration
@@ -180,6 +189,21 @@ class FixedOutput:
 
     def generate(self, stage, payload, schema):
         return self.value
+
+
+def test_live_profile_requires_an_explicit_fact_result(fixture_page):
+    old = {"journeys": [{"task": "Find stock", "passage": 0, "quote": "catalog"}], "gaps": []}
+    assert Profile.model_validate(old).facts == []
+    with pytest.raises(ValueError, match="facts"):
+        ExtractedProfile.model_validate(old)
+    empty = ExtractedProfile(**old, facts=[])
+    assert understand(FixedOutput(empty), fixture_page).facts == []
+    for passage, quote in [(0, "another catalog"), (1, "stock"), (0, " ")]:
+        bad = empty.model_copy(
+            update={"facts": [Fact(topic="Stock", passage=passage, quote=quote)]}
+        )
+        with pytest.raises(ValueError, match="citation"):
+            understand(FixedOutput(bad), fixture_page)
 
 
 def test_model_cannot_invent_citations_or_fields(fixture_page, spec):

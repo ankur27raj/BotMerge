@@ -36,6 +36,7 @@ def simulated(packet):
             types.Part.from_text(
                 text=json.dumps(
                     {
+                        "facts": [],
                         "journeys": [
                             {
                                 "task": "Count catalog products",
@@ -71,7 +72,11 @@ def simulated(packet):
         clause = terms - {"catalog", "products"}
         best = max(packet["evidence"], key=lambda e: len(words(e["text"]) & clause))
         if len(words(best["text"]) & clause) >= 2 or "invoices" in terms:
-            parts.append(types.Part.from_function_call(name="cite", args={"passage": best["id"]}))
+            parts.append(
+                types.Part.from_function_call(
+                    name="cite", args={"passage": best["id"], "quote": best["text"]}
+                )
+            )
     return parts or [types.Part.from_text(text="Insufficient evidence.")]
 
 
@@ -211,8 +216,15 @@ def evaluate(root, port, live=False, *, exercise_rate_window=True):
             if label == "combined":
                 passed = (
                     passed
-                    and "catalog_snapshot" in cited
-                    and any(c.startswith("Document") for c in cited)
+                    and any(
+                        p["kind"] == "live" and "catalog_snapshot" in p["citations"]
+                        for p in body.get("parts", [])
+                    )
+                    and any(
+                        p["kind"] == "knowledge"
+                        and any(c.startswith("Document") for c in p["citations"])
+                        for p in body.get("parts", [])
+                    )
                 )
             if label in ("conflict", "qualitative"):
                 passed = passed and len(set(cited)) == 2

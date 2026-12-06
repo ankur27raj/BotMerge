@@ -1,4 +1,4 @@
-# Manual acceptance for contextual widget routing
+# Manual acceptance for onboarding, facts and widget citations
 
 ## Start the local dashboard
 
@@ -15,9 +15,11 @@ Open the [owner dashboard](http://127.0.0.1:8790/). Use the password at `.botmer
 ## Onboard and publish
 
 1. Save the clinic’s [original OpenAPI JSON](http://localhost:8793/openapi.json) as `clinic-openapi.json`. In [Connections](http://127.0.0.1:8790/#connections), select the verified website `http://localhost:8793`, enter source identifier `calendar` and API origin `http://localhost:8793`, attach the file, attest and choose **Register source**.
-2. In [New chatbot](http://127.0.0.1:8790/#new), enter **Acceptance clinic**, choose the same website and select **calendar**. Enter “Reception hours and public slot availability by date.” Attach a synthetic `desk-policy.txt` containing “Weekend collection closes at noon on Saturday.” Attest and choose **Start onboarding**.
-3. In **Preview draft passages**, check for the uploaded sentence with a document citation and opening hours from the website’s `/hours` page. Inspect the generated domain profile. In **Capability review**, expect `GET /appointments`, required input `day`, and fields `slots[].start` and `slots[].status`. The booking POST must be excluded and `internal_note` must be absent. If the proposal misses a required field or exposes an unexpected field, record the first result and stop before approval.
+2. In [New chatbot](http://127.0.0.1:8790/#new), enter **Acceptance clinic**, choose the same website and select **calendar**. Enter “Visitors check appointment slot start times and tentative or confirmed status for a date. Reception also answers collection and opening-hours questions.” Attach a synthetic `desk-policy.txt` containing “Weekend collection closes at noon on Saturday.” Attest and choose **Start onboarding**.
+3. In **Preview draft passages**, check for the uploaded sentence with a document citation and opening hours from the website’s `/hours` page. Expand **Domain profile → Extracted facts**. Check each quote against its source. Expect Saturday noon for collection, the distinction between tentative and confirmed slots, and weekday opening at eight. Topic titles can vary. In **Capability review**, expect `GET /appointments`, required input `day`, and fields `slots[].start` and `slots[].status`. The booking POST must be excluded and `internal_note` must be absent. If the proposal misses a required field or exposes an unexpected field, record the first result and stop before approval.
 4. Attest to the reviewed GET, choose **Approve**, then **Publish chatbot**. Open **Open embedded demo** in a separate browser profile and click **Open chat**. Use a new invitation from the owner dashboard for each additional viewer.
+
+If you inspect an older publication that recorded zero facts, use **Refresh knowledge** with the existing documents to run extraction on a new draft. Review its facts and grants before publishing the revision.
 
 ## Score the widget
 
@@ -25,14 +27,28 @@ Use these questions in order with fresh fixture data. Open a second invitation b
 
 | Check | Ask | Expected result |
 |---|---|---|
-| MCP only | Which appointment slots are available on 2026-12-14? | 09:15 tentative and 14:30 confirmed, with the tool citation and the live-result badge. Score an additional knowledge citation as a routing failure. |
+| MCP only | Which appointment slots are available on 2026-12-14? | 09:15 tentative and 14:30 confirmed, with the live-result badge, tool name and **API source**. The provider and its URL are valid attribution. A separate, unsolicited website excerpt fails relevance. |
 | Changed argument, same viewer | And 2026-12-15? | 11:45 confirmed from a fresh MCP call. |
 | Inherited arguments | Repeat the first request. | A fresh read for the first date, returning 09:15 and 14:30. |
 | Ambiguous reference | Use one of those requests. | The bot asks which earlier request or option you mean. |
-| Topic switch | When does the reception desk open on weekdays? | Eight, with the clinic’s hours citation. |
-| Combined, fresh viewer | Which appointment slots are available on 2026-12-15 and when does weekend collection close? | A clean transcript, 11:45 confirmed and Saturday noon, with the tool and document citations. |
-| Knowledge only, same viewer | When does weekend collection close? | Saturday noon, from the document alone. |
+| Topic switch | When does the reception desk open on weekdays? | Eight, with **Website source** linking to the clinic’s /hours page. |
+| Combined, fresh viewer | Which appointment slots are available on 2026-12-15 and when does weekend collection close? | A clean transcript, 11:45 confirmed and Saturday noon, with **API source** beside the slot and the desk-policy.txt citation beside the policy. |
+| Knowledge only, same viewer | When does weekend collection close? | Saturday noon, beside its desk-policy.txt citation, with no live-result badge. |
 
+Score grounding and relevance separately. For grounding, verify that each cited passage or live result supports the text beside it. For relevance, verify that each answer part addresses a requested detail. Counting URLs alone cannot distinguish a provider credit from website knowledge.
+
+## Check rules, exceptions and empty evidence
+
+For a separate extraction-only check, run the following once in the same environment. It uses three live profile requests and writes synthetic fact quotes, coverage, timing and reported tokens.
+
+```sh
+run_dir=$(mktemp -d)
+.venv/bin/python -m demo.fact_check --output "$run_dir/facts.json"
+```
+
+Expect three labeled facts from the clinic, three from the repair desk and zero from the greetings-only source. Inspect the repair deposit quote for both the ten-credit requirement and the warranty exception. The unsupported overnight-delivery aspiration should produce no fact.
+
+## Verify protected reads
 
 For protected reads, the standard clinic has public slots. Run the existing two-customer acceptance fixture separately from a shell with the same dedicated credential. It provisions the synthetic identities and signed validation receipt, exercises the dashboard APIs and widget messages, and inspects model inputs and stored ADK events for leakage.
 
