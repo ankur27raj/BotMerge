@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS bm_site (
     tenant uuid NOT NULL REFERENCES bm_owner, website text NOT NULL, challenge text NOT NULL,
     verified boolean NOT NULL DEFAULT false, PRIMARY KEY(tenant,website)
 );
+ALTER TABLE bm_site ADD COLUMN IF NOT EXISTS registered_at timestamptz;
 CREATE TABLE IF NOT EXISTS bm_source (
     tenant uuid NOT NULL REFERENCES bm_owner, website text NOT NULL, name text NOT NULL,
     origin text NOT NULL, original text NOT NULL, digest text NOT NULL,

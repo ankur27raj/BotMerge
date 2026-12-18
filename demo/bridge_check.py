@@ -102,7 +102,7 @@ async def evaluate(root, live=False):
         registry.broker.validator = validator.public_key()
         proof = secrets.token_hex(24).encode()
         fixture = stack.enter_context(serve_orders(root / "orders.db", proof))
-        site = Site(Origin(fixture.origin, True), proof, {})
+        site = Site(Origin(fixture.origin, True), {})
         workspace = Workspace(registry, {fixture.origin: site}, AdkGeneration)
         workspace.initialize()
 

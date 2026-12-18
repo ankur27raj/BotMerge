@@ -12,9 +12,13 @@ npm --prefix web run build
 
 Open the [owner dashboard](http://127.0.0.1:8790/). Use the password at `.botmerge/manual-acceptance/owner-password`, or the initial owner password you supplied when provisioning that directory. The clinic and dashboard use local ports 8790–8793.
 
-## Onboard and publish
+## Register a public website
 
-1. Save the clinic’s [original OpenAPI JSON](http://localhost:8793/openapi.json) as `clinic-openapi.json`. In [Connections](http://127.0.0.1:8790/#connections), select the verified website `http://localhost:8793`, enter source identifier `calendar` and API origin `http://localhost:8793`, attach the file, attest and choose **Register source**.
+In [Sites and sources](http://127.0.0.1:8790/#connections), enter the site's HTTPS origin without a page path and choose **Register website**. Select it under **Register an API source** or in [New chatbot](http://127.0.0.1:8790/#new). The crawler checks reachability and robots.txt during onboarding. After local publication, choose **Preview chat** from your signed-in dashboard. Registered sites require no ownership file for onboarding or refresh.
+
+## Onboard and publish the built-in clinic
+
+1. Save the clinic’s [original OpenAPI JSON](http://localhost:8793/openapi.json) as `clinic-openapi.json`. In [Connections](http://127.0.0.1:8790/#connections), select the registered website `http://localhost:8793`, enter source identifier `calendar` and API origin `http://localhost:8793`, attach the file, attest and choose **Register source**.
 2. In [New chatbot](http://127.0.0.1:8790/#new), enter **Acceptance clinic**, choose the same website and select **calendar**. Enter “Visitors check appointment slot start times and tentative or confirmed status for a date. Reception also answers collection and opening-hours questions.” Attach a synthetic `desk-policy.txt` containing “Weekend collection closes at noon on Saturday.” Attest and choose **Start onboarding**.
 3. In **Preview draft passages**, check for the uploaded sentence with a document citation and opening hours from the website’s `/hours` page. Expand **Domain profile → Extracted facts**. Check each quote against its source. Expect Saturday noon for collection, the distinction between tentative and confirmed slots, and weekday opening at eight. Topic titles can vary. In **Capability review**, expect `GET /appointments`, required input `day`, and fields `slots[].start` and `slots[].status`. The booking POST must be excluded and `internal_note` must be absent. If the proposal misses a required field or exposes an unexpected field, record the first result and stop before approval.
 4. Attest to the reviewed GET, choose **Approve**, then **Publish chatbot**. Open **Open embedded demo** in a separate browser profile and click **Open chat**. Use a new invitation from the owner dashboard for each additional viewer.

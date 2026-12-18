@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
@@ -54,7 +55,6 @@ class Source:
 @dataclass(frozen=True)
 class Site:
     origin: Origin
-    challenge: bytes
     sources: dict[str, Source]
 
 
@@ -143,49 +143,37 @@ class Workspace:
                     return origin
         return Origin(address)
 
-    def provision_site(self, tenant, website):
+    def register_site(self, tenant, website):
+        website = website.strip().removesuffix("/")
         origin = self.public_origin(website)
-        if origin.url.rstrip("/") != website:
-            raise ValueError("Enter the exact origin without a trailing slash")
+        parsed = urlsplit(origin.url)
+        if (
+            parsed.path
+            or parsed.port == 0
+            or not re.fullmatch(r"[a-zA-Z0-9.:\[\]-]+", parsed.netloc)
+        ):
+            raise ValueError("Enter the website origin")
         with self.connect() as db:
+            # Registration grants no proof of ownership. Retain earlier verification records.
             db.execute(
-                """INSERT INTO bm_site(tenant,website,challenge) VALUES (%s,%s,%s)
-                ON CONFLICT DO NOTHING""",
-                (tenant, website, secrets.token_urlsafe(32)),
+                """INSERT INTO bm_site(tenant,website,challenge,registered_at)
+                VALUES (%s,%s,'',now()) ON CONFLICT(tenant,website)
+                DO UPDATE SET registered_at=now() WHERE bm_site.registered_at IS NULL""",
+                (tenant, website),
             )
-            row = db.execute(
-                "SELECT challenge FROM bm_site WHERE tenant=%s AND website=%s", (tenant, website)
-            ).fetchone()
-        return {"path": "/.well-known/botmerge", "challenge": row["challenge"]}
-
-    def verify_site(self, tenant, website):
-        with self.connect() as db:
-            row = db.execute(
-                "SELECT challenge FROM bm_site WHERE tenant=%s AND website=%s", (tenant, website)
-            ).fetchone()
-            if (
-                not row
-                or fetch(self.public_origin(website), "/.well-known/botmerge", "text/plain").strip()
-                != row["challenge"].encode()
-            ):
-                raise ValueError("Website verification failed")
-            db.execute(
-                "UPDATE bm_site SET verified=true WHERE tenant=%s AND website=%s", (tenant, website)
-            )
-        return {"verified": True}
+        return {"website": website}
 
     def sites_for(self, tenant):
-        sites = {
-            url: Site(site.origin, site.challenge, dict(site.sources))
-            for url, site in self.sites.items()
-        }
+        sites = {url: Site(site.origin, dict(site.sources)) for url, site in self.sites.items()}
         with self.connect() as db:
             for row in db.execute(
-                "SELECT website,challenge FROM bm_site WHERE tenant=%s AND verified", (tenant,)
+                """SELECT website FROM bm_site WHERE tenant=%s
+                AND (verified OR registered_at IS NOT NULL)""",
+                (tenant,),
             ):
                 url = row["website"]
                 if url not in sites:
-                    sites[url] = Site(self.public_origin(url), row["challenge"].encode(), {})
+                    sites[url] = Site(self.public_origin(url), {})
             for row in db.execute(
                 "SELECT website,name,origin,spec,delegated,version FROM bm_source WHERE tenant=%s",
                 (tenant,),
@@ -211,7 +199,7 @@ class Workspace:
             or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name)
             or (expected is None and name in site.sources)
         ):
-            raise Conflict("Choose a verified site and a new source identifier")
+            raise Conflict("Choose a registered site and a new source identifier")
         origin = self.public_origin(address)
         spec = parse_spec(original)
         delegated = (
@@ -348,7 +336,7 @@ class Workspace:
             or len(set(sources)) != len(sources)
             or not set(sources) <= site.sources.keys()
         ):
-            raise ValueError("Choose a verified site and registered sources")
+            raise ValueError("Choose a registered site and registered sources")
         from .knowledge import validate_documents
 
         docs = validate_documents(documents or [])
@@ -483,7 +471,7 @@ class Workspace:
         if page is None:
             from .knowledge import ingest
 
-            page = asdict(ingest(site.origin, site.challenge, row["documents"]))
+            page = asdict(ingest(site.origin, row["documents"]))
         elif profile is None:
             with self.inference(scope) as generator:
                 profile = understand(generator, Page(**page), row["description"]).model_dump()

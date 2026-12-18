@@ -1,4 +1,4 @@
-"""Bounded, source-backed extraction for verified sites and synthetic owner documents."""
+"""Bounded, source-backed extraction for registered sites and synthetic owner documents."""
 
 import base64
 import hashlib
@@ -81,12 +81,7 @@ def chunks(text):
             yield line
 
 
-def ingest(origin, challenge, documents):
-    if (
-        len(challenge) < 24
-        or fetch(origin, "/.well-known/botmerge", "text/plain").strip() != challenge
-    ):
-        raise ValueError("Website control verification failed")
+def ingest(origin, documents):
     robot = RobotFileParser()
     try:
         robot.parse(fetch(origin, "/robots.txt", "text/plain").decode().splitlines())

@@ -2,11 +2,8 @@ import { useState, type FormEvent } from "react";
 import { api, textError, type Account } from "./api";
 import { Alert } from "./common";
 
-type Challenge = { challenge: string; path: string };
-
-function SiteVerification({ verified }: { verified: () => Promise<void> }) {
+function RegisterWebsite({ refresh }: { refresh: () => Promise<void> }) {
   const [website, setWebsite] = useState("");
-  const [proof, setProof] = useState<Challenge | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -14,22 +11,16 @@ function SiteVerification({ verified }: { verified: () => Promise<void> }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const button = (event.nativeEvent as SubmitEvent)
-      .submitter as HTMLButtonElement;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      if (button?.value === "verify") {
-        await api("/v1/sites/verify", { website: website.trim() });
-        await verified();
-        setProof(null);
-        setNotice("Website verified.");
-      } else {
-        setProof(
-          await api<Challenge>("/v1/sites", { website: website.trim() }),
-        );
-      }
+      const result = await api<{ website: string }>("/v1/sites", {
+        website: website.trim(),
+      });
+      await refresh();
+      setWebsite("");
+      setNotice("Registered " + result.website + ".");
     } catch (err) {
       setError(textError(err));
     } finally {
@@ -39,45 +30,25 @@ function SiteVerification({ verified }: { verified: () => Promise<void> }) {
 
   return (
     <form className="panel form-panel" onSubmit={submit}>
-      <h2>Verify a website</h2>
+      <h2>Register a website</h2>
       <label>
         Website origin
         <input
           type="url"
           required
+          placeholder="https://example.com"
           value={website}
           disabled={busy}
           onChange={(e) => {
             setWebsite(e.target.value);
-            setProof(null);
             setNotice("");
             setError("");
           }}
         />
       </label>
-      {proof && (
-        <div className="proof">
-          <p>
-            Place a plain text file at <code>{proof.path}</code> on this
-            website. Use the following text as its contents, then select Verify
-            website.
-          </p>
-          <label>
-            Verification file contents
-            <textarea readOnly rows={2} value={proof.challenge} />
-          </label>
-        </div>
-      )}
       <Alert message={error} />
       {notice && <p role="status">{notice}</p>}
-      <div className="actions">
-        <button value="challenge" disabled={busy}>
-          Get verification file
-        </button>
-        <button className="secondary" value="verify" disabled={busy}>
-          Verify website
-        </button>
-      </div>
+      <button disabled={busy}>Register website</button>
     </form>
   );
 }
@@ -147,7 +118,7 @@ function RegisterSource({
       {website ? (
         <>
           <label>
-            Verified website
+            Registered website
             <select
               value={website}
               disabled={busy}
@@ -226,7 +197,7 @@ function RegisterSource({
           </button>
         </>
       ) : (
-        <p>Verify a website to register an API source.</p>
+        <p>Register a website to add an API source.</p>
       )}
       <Alert message={error} />
       {notice && <p role="status">{notice}</p>}
@@ -251,7 +222,7 @@ export function Connections({
       <h1>Sites and sources</h1>
       {account.sites.length > 0 && (
         <section className="panel form-panel">
-          <h2>Verified websites</h2>
+          <h2>Registered websites</h2>
           {account.sites.map((s) => (
             <div key={s.url}>
               <strong>{s.url}</strong>
@@ -264,7 +235,7 @@ export function Connections({
           ))}
         </section>
       )}
-      <SiteVerification verified={refresh} />
+      <RegisterWebsite refresh={refresh} />
       <RegisterSource account={account} registered={refresh} />
     </>
   );

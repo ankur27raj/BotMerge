@@ -383,18 +383,15 @@ def make_dashboard(
             "embed": f'<script defer src="{base}/embed.js" data-bot="{scope.bot}"></script>'
             if public
             else None,
+            # Never send a viewer invitation to an arbitrary registered website.
             "host_url": f"{r['website']}/?bot={scope.bot}#bm-invite={workspace.invite(scope, r['published_revision'], r['website'])}"
-            if public
+            if public and r["website"] in workspace.sites
             else None,
         }
 
     @app.post("/v1/sites")
-    def provision(body: Website, user=require_owner):
-        return workspace.provision_site(user["tenant"], body.website)
-
-    @app.post("/v1/sites/verify")
-    def verify(body: Website, user=require_owner):
-        return workspace.verify_site(user["tenant"], body.website)
+    def register_site(body: Website, user=require_owner):
+        return workspace.register_site(user["tenant"], body.website)
 
     @app.post("/v1/sources")
     def register(body: SourceRegistration, user=require_owner):

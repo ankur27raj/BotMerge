@@ -62,7 +62,7 @@ def infrastructure():
             with serve(db, "catalog", proof) as url:
                 origin = Origin(url, True)
                 source = Source(origin, "/openapi.json", PUBLIC_READS["catalog"])
-                sites = {url: Site(origin, proof, {"catalog": source})}
+                sites = {url: Site(origin, {"catalog": source})}
                 yield Registry(pg.get_uri()), sites
         finally:
             pg.cleanup()
@@ -319,7 +319,9 @@ def test_browser_acceptance(monkeypatch):
             if not k.startswith("BOTMERGE_") or k == "BOTMERGE_CHROME_PATH"
         }
         child_env.update(
-            BOTMERGE_WEB_URL=f"http://127.0.0.1:{port}", BOTMERGE_OWNER_PASSWORD=password
+            BOTMERGE_WEB_URL=f"http://127.0.0.1:{port}",
+            BOTMERGE_OWNER_PASSWORD=password,
+            BOTMERGE_TEST_BROWSER="1",
         )
         subprocess.run(["node", "web/qa.mjs"], cwd=ROOT, env=child_env, check=True, timeout=120)
         with workspace.connect() as db:
@@ -340,22 +342,33 @@ def test_browser_acceptance(monkeypatch):
             ]
 
 
-def test_owner_verified_site_and_original_source_are_tenant_scoped(setup, monkeypatch):
+def test_site_registration_preserves_legacy_state_and_tenant_isolation(setup):
     import hashlib
     import json
-
-    from botmerge import workspace as module
 
     w, _, actor, tenant, _ = setup
     address = "https://synthetic.invalid"
     other = uuid4()
-    challenge = w.provision_site(tenant, address)
-    monkeypatch.setattr(module, "fetch", lambda *args: b"other-challenge")
-    with pytest.raises(ValueError):
-        w.verify_site(tenant, address)
+    with w.connect() as db:
+        db.execute(
+            """INSERT INTO bm_site(tenant,website,challenge,verified)
+            VALUES (%s,%s,'pending',false), (%s,'https://old.invalid','old',true)""",
+            (tenant, address, tenant),
+        )
     assert address not in w.sites_for(tenant)
-    monkeypatch.setattr(module, "fetch", lambda *args: challenge["challenge"].encode())
-    w.verify_site(tenant, address)
+    assert "https://old.invalid" in w.sites_for(tenant)
+    for invalid in ["http://example.invalid", address + "/path", "https://example.invalid:bad"]:
+        with pytest.raises(ValueError):
+            w.register_site(tenant, invalid)
+    assert w.register_site(tenant, address + "/") == {"website": address}
+    w.register_site(tenant, address)
+    assert address in w.sites_for(tenant)
+    with w.connect() as db:
+        row = db.execute(
+            "SELECT verified,challenge FROM bm_site WHERE tenant=%s AND website=%s",
+            (tenant, address),
+        ).fetchone()
+        assert row == {"verified": False, "challenge": "pending"}
     original = json.dumps(
         {"openapi": "3.1.0", "info": {"title": "Test", "version": "1"}, "paths": {}}
     )
@@ -371,6 +384,65 @@ def test_owner_verified_site_and_original_source_are_tenant_scoped(setup, monkey
     assert address not in w.sites_for(other)
     with pytest.raises(Conflict):
         w.register_source(other, address, "imported", address, original, actor)
+
+
+def test_registered_site_onboarding_and_refresh_without_ownership_file(
+    setup, monkeypatch, tmp_path
+):
+    from botmerge import knowledge
+
+    w, _, actor, _, session = setup
+    address = "https://business.invalid"
+    calls = []
+
+    def fetch(origin, path, media_type):
+        assert origin.url == address and not origin.local_fixture
+        calls.append(path)
+        if path == "/robots.txt":
+            return b"User-agent: *\nAllow: /"
+        assert path == "/"
+        return b"<main><p>Browse available products online.</p></main>"
+
+    monkeypatch.setattr(knowledge, "fetch", fetch)
+    (tmp_path / "assets").mkdir()
+    base = "http://127.0.0.1:8790"
+    app = make_dashboard(w, base, actor, "", {}, {}, tmp_path, start_worker=False)
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=base, headers={"origin": base}
+        ) as client:
+            body = {"website": address}
+            assert (await client.post("/v1/sites", json=body)).status_code == 401
+            client.cookies.set("bm_owner_session", session)
+            assert (await client.post("/v1/sites", json=body)).json() == body
+            assert address in [site["url"] for site in (await client.get("/v1/me")).json()["sites"]]
+            assert not calls
+            bot = (
+                await client.post(
+                    "/v1/bots", json={**body, "name": "Test", "sources": [], "authorized": True}
+                )
+            ).json()
+            path = "/v1/bots/" + bot["id"]
+            assert w.work_one() and w.work_one()
+            draft = (await client.get(path)).json()
+            assert draft["stage"] == "review"
+            published = (
+                await client.post(path + "/publish", json={"revision": draft["revision"]})
+            ).json()
+            assert (
+                published["host_url"] is None
+                and published["widget_url"] == base + "/widget/" + bot["id"]
+            )
+            assert (await client.post("/v1/widget/" + bot["id"] + "/sessions", json={})).is_success
+            assert (
+                await client.post(path + "/knowledge", json={"revision": published["revision"]})
+            ).is_success
+            assert w.work_one() and w.work_one()
+            assert (await client.get(path)).json()["stage"] == "review"
+            assert calls == ["/robots.txt", "/"] * 2
+
+    asyncio.run(check())
 
 
 def test_dispatch_is_bound_to_active_viewer_and_publication(setup):

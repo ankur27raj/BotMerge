@@ -172,6 +172,21 @@ try {
   await page.getByRole("heading", { name: "Your chatbots" }).waitFor();
   observed("Signed in through owner UI");
 
+  if (process.env.BOTMERGE_TEST_BROWSER === "1") {
+    const website = "https://business.invalid";
+    await page.getByRole("button", { name: "Sites and sources" }).click();
+    await page.getByLabel("Website origin").fill(website);
+    await clickAndConfirm("Register website", "/v1/sites");
+    await page.getByText("Registered " + website + ".", { exact: true }).waitFor();
+    await page.getByRole("combobox", { name: "Registered website" }).selectOption(website);
+    await page.getByRole("button", { name: "All chatbots" }).click();
+    await page.getByRole("button", { name: "New chatbot" }).click();
+    await page.getByRole("combobox", { name: "Website" }).selectOption(website);
+    await page.goto(base.href);
+    await page.getByRole("heading", { name: "Your chatbots" }).waitFor();
+    observed("Registered a website for API selection and onboarding without a file");
+  }
+
   let bot = process.env.BOTMERGE_RESUME_BOT;
   if (bot) {
     assert.match(bot, /^[\da-f-]{36}$/i);

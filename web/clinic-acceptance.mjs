@@ -27,7 +27,7 @@ try {
   } else {
     stage = "source registration";
     await page.goto(base + "/#connections");
-    await page.getByLabel("Verified website").selectOption(clinic);
+    await page.getByLabel("Registered website").selectOption(clinic);
     await page.getByLabel("Source identifier").fill("calendar");
     await page.getByLabel("API origin", { exact: true }).fill(clinic);
     const original = await page.request.get(clinic + "/openapi.json");

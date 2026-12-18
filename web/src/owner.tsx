@@ -174,7 +174,7 @@ function Setup({
         </label>
         {account.sites.length === 0 && (
           <p className="help">
-            Verify a website in <a href="#connections">Sites and sources</a>{" "}
+            Register a website in <a href="#connections">Sites and sources</a>{" "}
             before starting onboarding.
           </p>
         )}
@@ -666,14 +666,14 @@ function BotView({
                 </button>
               </>
             )}
-            {webLink(bot.host_url) && bot.published && (
+            {webLink(bot.host_url ?? bot.widget_url) && bot.published && (
               <a
                 className="visit"
                 target="_blank"
                 rel="noopener noreferrer"
-                href={webLink(bot.host_url)}
+                href={webLink(bot.host_url ?? bot.widget_url)}
               >
-                Open embedded demo
+                {bot.host_url ? "Open embedded demo" : "Preview chat"}
               </a>
             )}
           </section>

@@ -92,7 +92,7 @@ def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=Tru
                 "/openapi.json",
                 PUBLIC_READS[key],
             )
-        site = Site(sources["catalog"].origin, proof, sources)
+        site = Site(sources["catalog"].origin, sources)
         sites = {site.origin.url: site}
         if clinic:
             from fixtures.clinic.business import application
@@ -101,7 +101,7 @@ def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=Tru
             clinic_app = application(root / "appointments.db", clinic_proof, base)
             stack.enter_context(endpoint(clinic_app, port + 3))
             clinic_origin = Origin(f"http://localhost:{port + 3}", True)
-            sites[clinic_origin.url] = Site(clinic_origin, clinic_proof.encode(), {})
+            sites[clinic_origin.url] = Site(clinic_origin, {})
         workspace = Workspace(registry, sites, generator)
         workspace.invite_key = private_value(root / "invite-signing-key").encode()
         workspace.initialize()

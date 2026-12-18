@@ -82,7 +82,6 @@ def business():
         def do_GET(self):
             requests.append(self.path)
             entries = {
-                "/.well-known/botmerge": ("text/plain", b"x" * 32),
                 "/robots.txt": ("text/plain", b"User-agent: *\nDisallow: /hidden\n"),
                 "/": (
                     "text/html",
@@ -210,7 +209,8 @@ def test_crawl_noise_evidence_and_compact_retrieval():
         "content": base64.b64encode(b"The help desk has a separate Saturday exception.").decode(),
     }
     with business() as (origin, requests):
-        page = ingest(origin, b"x" * 32, validate_documents([doc]))
+        page = ingest(origin, validate_documents([doc]))
+    assert requests == ["/robots.txt", "/", "/hours"]
     assert page.passages.count("Read the reference value.") == 1
     assert "/hidden" not in requests and "Noise" not in " ".join(page.passages)
     assert len(page.passages) == len(page.citations)
