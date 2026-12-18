@@ -16,7 +16,17 @@ Open the [owner dashboard](http://127.0.0.1:8790/). Use the password at `.botmer
 
 On [Your bots](http://127.0.0.1:8790/#list), select [New bot](http://127.0.0.1:8790/#new). Submit the empty form, then try an invalid link. Both should show an error. Enter a main website address such as `www.example.com` to use HTTPS automatically. Bot names are optional. Each supplied source must pass the form checks.
 
-For an API endpoint, documentation link or file alone, choose **Save draft** and open the draft on Home to check that the input is still there. These combinations await backend support. Drafts remain in this tab until reload, tab close or sign-out.
+Choose **Create bot** for each of these independent checks. Reload Home and open the saved bot to review progress. Use synthetic inputs only.
+
+| Supply only | Expected review |
+|---|---|
+| A TXT file containing “Weekend collection closes at noon on Saturday.” | A source passage with the filename. Publish locally and open **Preview chat** to ask when collection closes. |
+| API documentation URL `http://localhost:8791/` | The HTML text appears in preview. A notice asks for OpenAPI before enabling tools. |
+| API endpoint `http://localhost:8793/appointments` | The worker reads `/openapi.json`. Check the day argument and the two slot fields, reject any unexpected operation. After local approval and publication, use **Preview chat** for the first two questions below. |
+| API endpoint `http://localhost:8793/missing` | The worker reports the missing contract path. No tool becomes available. |
+| The clinic OpenAPI JSON file alone | With no explicit server origin the bot requests an API origin. The contract cannot authorize a read. |
+
+A failed model request can be retried from the bot dialog. For incorrect source inputs, create a bot with the corrected links or files. Website ownership proof remains deferred. Only provisioned demo hosts receive embed invitations.
 
 ## Onboard and publish the built-in clinic
 

@@ -14,7 +14,7 @@ from google.adk.telemetry.context import ContentCapturingMode, TelemetryConfig
 from google.adk.workflow import START, Workflow
 from google.genai import types
 
-from .inference import PROMPTS, Gemini
+from .inference import PROMPTS, Gemini, generation_schema
 from .policy import Denied
 
 
@@ -62,12 +62,7 @@ class AdkGeneration(Gemini):
         )
         if schema:
             config.response_mime_type = "application/json"
-            wire_schema = schema.model_json_schema()
-            if name == "mapping":
-                # One result per input operation. Giving Gemini the exact upper bound
-                # avoids expanding the decoder to the global 32-operation ceiling.
-                wire_schema["properties"]["operations"]["maxItems"] = len(payload["operations"])
-            config.response_json_schema = wire_schema
+            config.response_json_schema = generation_schema(name, schema, payload)
         agent = LlmAgent(
             name=name,
             model=AdkModel(model=model, client=self.client, use_interactions_api=False),
@@ -157,3 +152,60 @@ class AdkGeneration(Gemini):
         return asyncio.run(
             self.run(stage, payload, (PROMPTS / f"{stage}.txt").read_text(), schema=schema)
         )
+
+
+def read_sources(jobs, checkpoint):
+    """Run independent, non-generative ADK nodes and join only completion receipts."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from google.adk.workflow import FunctionNode, JoinNode
+
+    if not jobs:
+        return
+    errors = {}
+
+    def reader(name, operation):
+        async def run():
+            try:
+                data = await asyncio.to_thread(operation)
+                await asyncio.to_thread(checkpoint, name, data)
+            except Exception as error:  # noqa: BLE001 -- finish independent siblings before retry
+                errors[name] = error
+                return "failed"
+            return "complete"
+
+        return FunctionNode(name=name, func=run)
+
+    async def run_graph():
+        joined = JoinNode(name="sources_ready")
+        root = Workflow(
+            name="source_intake",
+            edges=[(START, reader(name, job), joined) for name, job in jobs.items()],
+            max_concurrency=3,
+        )
+        store = InMemorySessionService()
+        session = await store.create_session(app_name="botmerge", user_id="worker")
+        runner = Runner(app_name="botmerge", agent=root, session_service=store)  # type: ignore[arg-type]
+        try:
+            async for _ in runner.run_async(
+                user_id="worker",
+                session_id=session.id,
+                new_message=types.Content(
+                    role="user", parts=[types.Part.from_text(text="collect")]
+                ),
+            ):
+                pass
+        finally:
+            await runner.close()
+        for name in jobs:
+            if name in errors:
+                raise errors[name]
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(run_graph())
+    else:
+        # Synchronous worker invoked by an async host.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(asyncio.run, run_graph()).result()

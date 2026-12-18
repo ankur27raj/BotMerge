@@ -62,7 +62,7 @@ def permitted_address(address: str, local_fixture: bool) -> bool:
 def fetch(
     origin: Origin,
     path: str,
-    media_type: str,
+    media_type: str | tuple[str, ...],
     *,
     admit: Callable[[Callable[[], None]], None] | None = None,
     max_bytes: int = 131072,
@@ -96,6 +96,7 @@ def exchange_token(origin, path, form, authorization, admit):
 
 
 def _request(origin, path, media_type, admit, max_bytes, request):
+    accepted = (media_type,) if isinstance(media_type, str) else media_type
     check_path(path)
     u = urlsplit(origin.url)
     host = u.hostname
@@ -131,7 +132,7 @@ def _request(origin, path, media_type, admit, max_bytes, request):
                     body=body,
                     headers={
                         **headers,
-                        "Accept": media_type,
+                        "Accept": ", ".join(accepted),
                         "Accept-Encoding": "identity",
                         "User-Agent": "BotMerge/0.1 (synthetic hackathon integration)",
                     },
@@ -142,7 +143,7 @@ def _request(origin, path, media_type, admit, max_bytes, request):
             else:
                 admit(send)
             with conn.getresponse() as reply:
-                if reply.status != 200 or reply.headers.get_content_type() != media_type:
+                if reply.status != 200 or reply.headers.get_content_type() not in accepted:
                     error = FetchDenied("Unexpected upstream status or content type")
                     error.status = reply.status
                     raise error

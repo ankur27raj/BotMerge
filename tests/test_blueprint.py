@@ -57,3 +57,16 @@ def test_late_sources_keep_original_passage_ids():
             )
 
     assert understand(Output(), page).facts[0].passage == 20
+
+
+def test_generation_requires_explicit_profile_sections_with_unknowns_allowed():
+    from jsonschema import Draft202012Validator
+
+    from botmerge.inference import ExtractedProfile, generation_schema
+
+    wire = generation_schema("profile", ExtractedProfile, {})
+    check = Draft202012Validator(wire)
+    sparse = {"journeys": [], "facts": [], "gaps": []}
+    assert not check.is_valid(sparse)
+    assert check.is_valid({**sparse, "domain": Domain().model_dump(), "terminology": []})
+    assert "kind" in wire["$defs"]["Fact"]["required"]

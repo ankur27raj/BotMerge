@@ -37,6 +37,10 @@ def main():
                             obj = json.loads("".join(p.text or "" for p in response.content.parts))
                             if isinstance(obj, dict):
                                 observed["facts_key_on_wire"] = "facts" in obj
+                                observed["profile_sections_on_wire"] = {
+                                    "domain",
+                                    "terminology",
+                                } <= obj.keys()
                         except ValueError:
                             pass
                     yield response
@@ -61,6 +65,8 @@ def main():
                 )
                 result.update(
                     facts=[f.model_dump() for f in facts],
+                    domain_fields=sorted(profile.domain.model_dump(exclude_defaults=True)),
+                    term_count=len(profile.terminology),
                     covered=covered,
                     passed=covered == len(case["required"])
                     and (bool(case["required"]) or not facts),

@@ -282,7 +282,6 @@ class Runtime:
             """
             if passage not in selected or not quote.strip() or quote not in page.passages[passage]:
                 raise Denied("Unknown evidence")
-            record["passage"] = passage
             ids = {passage}
             for group in page.policies:
                 if passage in group:
@@ -290,6 +289,7 @@ class Runtime:
             if not ids.issubset(selected):
                 # A linked qualification fell outside the safe retrieval window.
                 return {"completed": False}
+            record["passage"] = passage
             evidence_ids = sorted(ids)
             sources = [page.citations[i] for i in evidence_ids] if page.citations else [page.url]
             parts.append(

@@ -81,7 +81,7 @@ def chunks(text):
             yield line
 
 
-def ingest(origin, documents):
+def robots(origin):
     robot = RobotFileParser()
     try:
         robot.parse(fetch(origin, "/robots.txt", "text/plain").decode().splitlines())
@@ -90,6 +90,31 @@ def ingest(origin, documents):
         if getattr(exc, "status", None) != 404:
             raise
         robot.parse([])
+    return robot
+
+
+def read_documents(documents):
+    rows: list[tuple[str, str]] = []
+    for doc in documents:
+        label = "Document · " + doc["name"] + " · " + doc["digest"][:12]
+        texts = list(dict.fromkeys(chunks(document_text(doc)[:80000])))[:120]
+        if not texts:
+            raise ValueError("No readable document content")
+        rows.extend((text, label) for text in texts)
+    return rows
+
+
+def clean_html(raw):
+    soup = BeautifulSoup(raw, "html.parser")
+    for tag in soup.select(
+        "script, style, template, nav, footer, header, aside, form, noscript, [hidden]"
+    ):
+        tag.decompose()
+    return soup, soup.select_one("main,article") or soup.body or soup
+
+
+def crawl(origin):
+    robot = robots(origin)
     queue = deque(["/"])
     visited: set[str] = set()
     passages: list[str] = []
@@ -105,9 +130,6 @@ def ingest(origin, documents):
         passages.append(text)
         citations.append(citation)
 
-    for doc in documents:
-        for text in chunks(document_text(doc)[:80000]):
-            add(text, "Document · " + doc["name"] + " · " + doc["digest"][:12])
     while queue and len(visited) < 8 and len(passages) < 120:
         path = queue.popleft()
         if path in visited:
@@ -122,14 +144,9 @@ def ingest(origin, documents):
             if path != "/" and exc.status in (404, 410):
                 continue
             raise
-        soup = BeautifulSoup(raw, "html.parser")
-        for tag in soup.select(
-            "script, style, template, nav, footer, header, aside, form, noscript, [hidden]"
-        ):
-            tag.decompose()
+        soup, body = clean_html(raw)
         if not title and soup.title:
             title = soup.title.get_text(" ", strip=True)
-        body = soup.select_one("main,article") or soup.body or soup
         for el in body.select("p,li,dd,td"):
             for text in chunks(el.get_text(" ", strip=True)):
                 add(text, url)
@@ -144,10 +161,40 @@ def ingest(origin, documents):
                 and len(queue) < 64
             ):
                 queue.append(dest.path)
+    return {"title": title[:240], "rows": list(zip(passages, citations))}
+
+
+def combine(website, site, documents, extra):
+    passages: list[str] = []
+    citations: list[str] = []
+    seen = set()
+    # Preserve owner precedence while reserving room for each supplied source.
+    groups: dict[str, list[str]] = {}
+    for text, source in [*documents, *site.get("rows", []), *extra]:
+        key = " ".join(text.casefold().split())
+        if key not in seen:
+            seen.add(key)
+            groups.setdefault(source, []).append(text)
+    remaining = 120
+    for index, (source, texts) in enumerate(groups.items()):
+        count = min(len(texts), remaining // (len(groups) - index))
+        remaining -= count
+        passages.extend(texts[:count])
+        citations.extend([source] * count)
     if not passages:
         raise ValueError("No usable authorized content")
     digest = hashlib.sha256(repr(list(zip(passages, citations))).encode()).hexdigest()
-    return Page(title, tuple(passages), origin.url + "/", digest, tuple(citations))
+    return Page(
+        site.get("title", ""),
+        tuple(passages),
+        website + "/" if website else "",
+        digest,
+        tuple(citations),
+    )
+
+
+def ingest(origin, documents):
+    return combine(origin.url, crawl(origin), read_documents(documents), [])
 
 
 def index_passages(passages, facts=(), terminology=()):
@@ -227,7 +274,12 @@ def knowledge_selection(page, question):
         if conflict["unresolved"]:
             return [], sorted({page.citations[i] for i in authoritative})
         selected = list(dict.fromkeys(authoritative[0] if i in members else i for i in selected))
-    return selected, []
+    # Contract summaries are discovery context. They are never customer evidence.
+    return [
+        i
+        for i in selected
+        if not page.citations or not page.citations[i].startswith("API documentation · ")
+    ], []
 
 
 def relevant(page, question, limit=3):

@@ -27,6 +27,7 @@ from .blueprint import compile_prompt
 from .contracts import VERBS, inventory, parse_spec
 from .discovery import Page, Proposal, approved_config, discover
 from .inference import Generator, Profile, map_candidates, understand
+from .intake import InputGap, analyze, contract_summary, validate_input
 from .policy import Denied, Registry, Scope
 from .transport import Origin, fetch
 
@@ -213,27 +214,31 @@ class Workspace:
                 return self._replace_source(
                     db, tenant, website, name, origin, original, spec, delegated, actor, expected
                 )
-            row = db.execute(
-                """INSERT INTO bm_source(tenant,website,name,origin,original,digest,spec,actor,delegated)
-              VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING name""",
-                (
-                    tenant,
-                    website,
-                    name,
-                    origin.url,
-                    original,
-                    hashlib.sha256(original.encode()).hexdigest(),
-                    Jsonb(spec),
-                    actor,
-                    Jsonb(delegated) if delegated else None,
-                ),
-            ).fetchone()
-            if not row:
-                raise Conflict("Source identifier already registered")
+            self._insert_source(db, tenant, website, name, origin, original, spec, actor, delegated)
         return {
             "source": name,
             "operations": sum(len(set(v) & VERBS) for v in spec["paths"].values()),
         }
+
+    @staticmethod
+    def _insert_source(db, tenant, website, name, origin, original, spec, actor, delegated=None):
+        row = db.execute(
+            """INSERT INTO bm_source(tenant,website,name,origin,original,digest,spec,actor,delegated)
+          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING name""",
+            (
+                tenant,
+                website,
+                name,
+                origin.url,
+                original,
+                hashlib.sha256(original.encode()).hexdigest(),
+                Jsonb(spec),
+                actor,
+                Jsonb(delegated) if delegated else None,
+            ),
+        ).fetchone()
+        if not row:
+            raise Conflict("Source identifier already registered")
 
     def _replace_source(
         self, db, tenant, website, name, origin, original, spec, delegated, actor, expected
@@ -282,8 +287,8 @@ class Workspace:
             ),
         )
         for record in db.execute(
-            "SELECT bot FROM bm_workspace WHERE tenant=%s AND website=%s AND sources ? %s ORDER BY bot",
-            (tenant, website, name),
+            "SELECT bot FROM bm_workspace WHERE tenant=%s AND website=%s AND sources ? %s AND intake->>'source' IS DISTINCT FROM %s ORDER BY bot",
+            (tenant, website, name, name),
         ).fetchall():
             scope = Scope(tenant, record["bot"])
             db.execute(
@@ -329,19 +334,37 @@ class Workspace:
         request_id: UUID | None = None,
         description: str = "",
         documents: list | None = None,
+        *,
+        endpoint: str = "",
+        docs_url: str = "",
+        spec: str = "",
+        source_name: str = "api",
     ) -> Scope:
         site = self.sites_for(tenant).get(website)
         if (
             not name.strip()
-            or not site
-            or len(set(sources)) != len(sources)
-            or not set(sources) <= site.sources.keys()
+            or (website and not site)
+            or (
+                sources
+                and (
+                    not site
+                    or len(set(sources)) != len(sources)
+                    or not set(sources) <= site.sources.keys()
+                )
+            )
         ):
             raise ValueError("Choose a registered site and registered sources")
+        intake = validate_input(self.public_origin, endpoint, docs_url, spec, source_name)
+        if intake and (source_name in sources or len(sources) >= 8):
+            raise ValueError("Choose a separate source identifier")
+        if not (website or documents or intake):
+            raise ValueError("Add a website, endpoint, documentation link or file")
         from .knowledge import validate_documents
 
         docs = validate_documents(documents or [])
         creation = {"website": website, "authorized_sources": sources}
+        if intake:
+            creation["intake_hash"] = self.digest(json.dumps(intake, sort_keys=True)).hex()
         if description or docs:
             creation.update(description=description, document_hashes=[d["digest"] for d in docs])
         scope = Scope(tenant, uuid4())
@@ -367,10 +390,27 @@ class Workspace:
                 >= 20
             ):
                 raise Conflict("Workspace limit reached")
+            # Keep explicit website + origin + original contract imports in the
+            # versioned registry, under the same operator policy as /v1/sources.
+            if site and spec and endpoint and not docs_url and urlsplit(endpoint).path in ("", "/"):
+                if source_name in site.sources:
+                    raise Conflict("Source identifier already registered")
+                self._insert_source(
+                    db,
+                    tenant,
+                    website,
+                    source_name,
+                    self.public_origin(endpoint.removesuffix("/")),
+                    spec,
+                    intake["spec"],
+                    actor,
+                )
+                sources = [*sources, source_name]
+                intake = {}
             db.execute("INSERT INTO bm_scope VALUES (%s,%s)", (tenant, scope.bot))
             db.execute(
-                """INSERT INTO bm_workspace(tenant,bot,name,website,sources,stage,request_id,description,documents)
-                VALUES (%s,%s,%s,%s,%s,'queued',%s,%s,%s)""",
+                """INSERT INTO bm_workspace(tenant,bot,name,website,sources,stage,request_id,description,documents,intake)
+                VALUES (%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s)""",
                 (
                     tenant,
                     scope.bot,
@@ -380,6 +420,7 @@ class Workspace:
                     request_id,
                     description,
                     Jsonb(docs),
+                    Jsonb(intake),
                 ),
             )
             self.event(db, scope, 1, actor, "create", creation)
@@ -446,7 +487,7 @@ class Workspace:
                     self._step(scope, row)
                 except Exception as exc:  # noqa: BLE001 -- retain completed stages without private errors
                     message = "Onboarding interrupted. Check source availability or model quota, then retry."
-                    if isinstance(exc, Conflict):
+                    if isinstance(exc, (Conflict, InputGap)):
                         message = str(exc)
                     with self.connect() as tx:
                         failure = tx.execute(
@@ -466,13 +507,76 @@ class Workspace:
                 return True
         return False
 
+    def _collect(self, scope, row, site):
+        from .knowledge import combine, crawl, read_documents
+        from .orchestration import read_sources
+
+        jobs: dict[str, Callable] = {}
+        if site:
+            jobs["website"] = lambda: crawl(site.origin)
+        if row["documents"]:
+            jobs["documents"] = lambda: read_documents(row["documents"])
+        if row["intake"]:
+            jobs["api"] = lambda: analyze(row["intake"], self.public_origin)
+        elif site and row["sources"]:
+
+            def registered_docs():
+                summaries = []
+                for name in row["sources"]:
+                    source = site.sources[name]
+                    if source.spec:
+                        summaries.extend(contract_summary(source.spec, name))
+                return {"summaries": summaries, "warning": "", "contract": None}
+
+            jobs["api"] = registered_docs
+
+        def save(name, data):
+            with self.connect() as db:
+                db.execute(
+                    """UPDATE bm_workspace SET collected=collected || %s
+                    WHERE tenant=%s AND bot=%s AND revision=%s""",
+                    (Jsonb({name: data}), scope.tenant, scope.bot, row["revision"]),
+                )
+
+        read_sources({k: v for k, v in jobs.items() if k not in row["collected"]}, save)
+        latest = self.get(scope)
+        if latest["revision"] != row["revision"]:
+            raise Conflict("Inputs changed during onboarding")
+        collected = latest["collected"]
+        api = collected.get("api", {})
+        web, docs = collected.get("website", {}), collected.get("documents", [])
+        extra = api.get("rows", [])
+        if not (web.get("rows") or docs or extra):
+            extra = api.get("summaries", [])
+        if not (web.get("rows") or docs or extra):
+            # An unavailable linked contract must be re-fetched on retry.
+            if api:
+                with self.connect() as db:
+                    db.execute(
+                        """UPDATE bm_workspace SET collected=collected - 'api'
+                        WHERE tenant=%s AND bot=%s AND revision=%s""",
+                        (scope.tenant, scope.bot, row["revision"]),
+                    )
+            raise InputGap(
+                api.get("warning") or "Add readable business content or documented read summaries."
+            )
+        if api.get("contract"):
+            row["sources"].append(api["contract"]["name"])
+        row["collected"] = (
+            {"api": {"warning": api["warning"], "contract": api["contract"]}} if api else {}
+        )
+        return asdict(combine(row["website"], web, docs, extra))
+
+    def _source(self, scope, row, name):
+        contract = row["collected"].get("api", {}).get("contract")
+        if contract and name == contract["name"]:
+            return Source(self.public_origin(contract["origin"]), "", None, contract["spec"])
+        return self.sites_for(scope.tenant)[row["website"]].sources[name]
+
     def _step(self, scope, row):
-        site = self.sites_for(scope.tenant)[row["website"]]
         page, profile, mapped = row["page"], row["profile"], row["mapped"]
         if page is None:
-            from .knowledge import ingest
-
-            page = asdict(ingest(site.origin, row["documents"]))
+            page = self._collect(scope, row, self.sites_for(scope.tenant).get(row["website"]))
         elif profile is None:
             with self.inference(scope) as generator:
                 profile = understand(generator, Page(**page), row["description"]).model_dump()
@@ -489,7 +593,8 @@ class Workspace:
             pending = [s for s in row["sources"] if s not in mapped]
             if pending:
                 name = pending[0]
-                source = site.sources[name]
+                source = self._source(scope, row, name)
+                inline = row["intake"].get("source") == name
                 spec = source.spec or json.loads(
                     fetch(source.origin, source.spec_path, "application/json")
                 )
@@ -501,9 +606,13 @@ class Workspace:
                     registered_origin=source.origin if source.spec else None,
                     delegated=source.delegated,
                     service=self.registry.services.policy(scope.tenant, row["website"], name)
-                    if source.spec
+                    if source.spec and not inline
                     else None,
                 )
+                if inline:
+                    allowed_path = row["collected"]["api"]["contract"]["path"]
+                    if allowed_path != "/":
+                        options = [p for p in options if p.path == allowed_path]
                 with self.inference(scope) as generator:
                     options = map_candidates(
                         generator, Profile.model_validate(profile), options, spec
@@ -547,13 +656,15 @@ class Workspace:
         )
         with self.connect() as db:
             db.execute(
-                """UPDATE bm_workspace SET page=%s,profile=%s,mapped=%s,stage=%s,revision=revision+1
+                """UPDATE bm_workspace SET page=%s,profile=%s,mapped=%s,stage=%s,sources=%s,collected=%s,revision=revision+1
                           WHERE tenant=%s AND bot=%s AND revision=%s""",
                 (
                     Jsonb(page),
                     Jsonb(profile) if profile else None,
                     Jsonb(mapped),
                     stage,
+                    Jsonb(row["sources"]),
+                    Jsonb(row["collected"]),
                     scope.tenant,
                     scope.bot,
                     row["revision"],
@@ -599,8 +710,12 @@ class Workspace:
                 if stage not in {"review", "published", "failed"}:
                     raise Conflict("Wait for the current onboarding step to finish")
                 docs = row["documents"] if documents is None else validate_documents(documents)
+                if not (docs or row["website"] or row["intake"]):
+                    raise Conflict("Keep at least one source")
+                if row["intake"]:
+                    sources = [s for s in sources if s != row["intake"]["source"]]
                 db.execute(
-                    """UPDATE bm_workspace SET documents=%s,page=NULL,profile=NULL
+                    """UPDATE bm_workspace SET documents=%s,page=NULL,profile=NULL,collected='{}'
                     WHERE tenant=%s AND bot=%s""",
                     (Jsonb(docs), scope.tenant, scope.bot),
                 )
@@ -679,11 +794,8 @@ class Workspace:
                         }
                     )
                     fields = p["manifest"]["proposed_fields"]
-                    policy = (
-                        self.sites_for(scope.tenant)[row["website"]]
-                        .sources[p["source"]]
-                        .public_reads
-                    )
+                    registered = self._source(scope, row, p["source"])
+                    policy = registered.public_reads
                     if policy is not None and not set(fields) <= policy.get(p["path"], set()):
                         raise Conflict("Source policy changed; review required")
                     config = approved_config(proposal, fields, True)
@@ -691,9 +803,7 @@ class Workspace:
                         self.registry.services.current(config["service"])
                     if config.get("delegated") and config["delegated"]["expires"] <= time.time():
                         raise Conflict("Identity validation has expired")
-                    config["origin"] = (
-                        self.sites_for(scope.tenant)[row["website"]].sources[p["source"]].origin.url
-                    )
+                    config["origin"] = registered.origin.url
                     current = existing.get(config["name"])
                     if p.get("authorized_grant") and (
                         not current or str(current[0]) != p["authorized_grant"]
@@ -796,6 +906,8 @@ class Workspace:
                     stage not in {"review", "published"}
                     or not attest
                     or source in sources
+                    or not row["website"]
+                    or source == row["intake"].get("source")
                     or source not in self.sites_for(scope.tenant)[row["website"]].sources
                 ):
                     raise Conflict("Source cannot be added")

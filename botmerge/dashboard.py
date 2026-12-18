@@ -55,8 +55,12 @@ class Create(Input):
     description: str = Field(default="", max_length=500)
     documents: list[Document] = Field(default_factory=list, max_length=3)
     name: str = Field(min_length=1, max_length=80)
-    website: str = Field(max_length=300)
-    sources: list[str] = Field(max_length=8)
+    website: str = Field(default="", max_length=300)
+    endpoint: str = Field(default="", max_length=500)
+    docs_url: str = Field(default="", max_length=500)
+    spec: str = Field(default="", max_length=1048576)
+    source_name: str = Field(default="api", max_length=32)
+    sources: list[str] = Field(default_factory=list, max_length=8)
     authorized: Literal[True]
     request_id: str | None = Field(default=None, max_length=36)
 
@@ -134,7 +138,7 @@ class BrowserBoundary:
             ):
                 return await Response(status_code=403)(scope, receive, send)
             length = headers.get("content-length", "")
-            limit = {"/v1/bots": 2300000, "/v1/sources": 2200000}.get(scope["path"], 8192)
+            limit = {"/v1/bots": 4400000, "/v1/sources": 2200000}.get(scope["path"], 8192)
             if scope["path"].startswith("/v1/bots/") and scope["path"].endswith("/knowledge"):
                 limit = 2300000
             if not length.isdigit() or len(length) > 7 or int(length) > limit:
@@ -346,6 +350,7 @@ def make_dashboard(
                     {
                         "id": p["id"],
                         "source": src,
+                        "origin": m.get("origin"),
                         "path": p["path"],
                         "status": p["status"],
                         "decision": p["decision"],
@@ -367,6 +372,7 @@ def make_dashboard(
             "name": r["name"],
             "website": r["website"],
             "sources": r["sources"],
+            "source_warning": r["collected"].get("api", {}).get("warning", ""),
             "documents": [doc["name"] for doc in r["documents"]],
             "stage": r["stage"],
             "revision": r["revision"],
@@ -418,6 +424,10 @@ def make_dashboard(
                 UUID(body.request_id) if body.request_id is not None else None,
                 body.description,
                 [doc.model_dump() for doc in body.documents],
+                endpoint=body.endpoint,
+                docs_url=body.docs_url,
+                spec=body.spec,
+                source_name=body.source_name,
             )
         )
 

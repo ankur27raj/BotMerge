@@ -31,7 +31,9 @@ const browser = await chromium.launch({
   executablePath: chrome,
   headless: true,
   env: Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("BOTMERGE_")),
+    Object.entries(process.env).filter(
+      ([name]) => !name.startsWith("BOTMERGE_"),
+    ),
   ),
 });
 const context = await browser.newContext({
@@ -197,18 +199,29 @@ try {
     await page.getByRole("button", { name: "Create bot" }).click();
     await page.getByRole("alert").filter({ hasText: /valid/ }).waitFor();
     await page.getByLabel("Website").fill("");
+    const fixture = "http://localhost:" + (Number(base.port) + 1);
     for (const [field, url] of [
-      ["API endpoint", "https://api.business.invalid/v1/items"],
-      ["API documentation URL", "docs.business.invalid/api"],
+      ["API endpoint", fixture + "/missing"],
+      ["API documentation URL", fixture + "/"],
     ]) {
       await page.getByLabel(field).fill(url);
-      await page.getByRole("button", { name: "Save draft" }).click();
-      await page
-        .getByRole("button", { name: /Draft · this tab/ })
-        .first()
-        .click();
-      assert.equal(await page.getByLabel(field).inputValue(), url);
-      await page.getByLabel(field).fill("");
+      const response = await clickAndConfirm("Create bot", "/v1/bots");
+      const saved = await response.json();
+      await page.getByRole("heading", { name: "Your bots" }).waitFor();
+      await page.reload();
+      await openBot(saved.id);
+      if (field === "API endpoint") {
+        await page
+          .getByRole("alert")
+          .filter({ hasText: /endpoint path/ })
+          .waitFor();
+      } else {
+        await waitForOnboarding(
+          page.getByRole("button", { name: "Publish chatbot" }),
+        );
+      }
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByRole("button", { name: "New bot" }).click();
     }
     const upload = page.getByLabel("Upload files");
     await upload.setInputFiles({
@@ -216,7 +229,7 @@ try {
       mimeType: "text/plain",
       buffer: Buffer.alloc(0),
     });
-    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Create bot" }).click();
     await page.getByRole("alert").filter({ hasText: /empty/ }).waitFor();
     await page.getByRole("button", { name: "Remove empty.txt" }).click();
     await upload.setInputFiles({
@@ -224,11 +237,18 @@ try {
       mimeType: "text/plain",
       buffer: Buffer.from("Synthetic office hours"),
     });
-    await page.getByRole("button", { name: "Save draft" }).click();
-    await page.getByRole("button", { name: /Draft · this tab/ }).click();
-    await page.getByRole("button", { name: "Remove desk.txt" }).waitFor();
-    await page.getByRole("button", { name: "All bots" }).click();
+    const fileBot = await (
+      await clickAndConfirm("Create bot", "/v1/bots")
+    ).json();
     await page.getByRole("heading", { name: "Your bots" }).waitFor();
+    await page.reload();
+    await openBot(fileBot.id);
+    await waitForOnboarding(
+      page.getByRole("button", { name: "Publish chatbot" }),
+    );
+    await clickAndConfirm("Publish chatbot", "/publish");
+    await page.getByRole("link", { name: "Preview chat" }).waitFor();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     observed(
       "Validated empty, invalid, endpoint-only, documentation-only and file-only input",
     );

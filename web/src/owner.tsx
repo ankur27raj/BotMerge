@@ -17,7 +17,7 @@ import {
 } from "./api";
 import { Alert, Brand, Status } from "./common";
 
-import { Onboarding, type Draft } from "./onboarding";
+import { Onboarding } from "./onboarding";
 import { readDocuments } from "./documents";
 
 function Login({ signedIn }: { signedIn: (a: Account) => void }) {
@@ -111,6 +111,7 @@ function ProposalCard({
       <code>
         {p.method} {p.path}
       </code>
+      {p.origin && <p>API origin · {p.origin}</p>}
       <p>{p.reason}</p>
       {p.inputs && p.inputs.length > 0 && (
         <div className="operation-inputs">
@@ -263,7 +264,7 @@ function KnowledgePanel({
       {mode === "replace" && <label>Replacement documents
         <input type="file" multiple accept=".txt,.pdf,.docx" onChange={(e) => setFiles(Array.from(e.target.files || []))} />
       </label>}
-      <p className="help">Refresh the website and review the resulting draft before publishing.</p>
+      <p className="help">Refresh sources and review the resulting draft before publishing.</p>
       <button disabled={busy || (mode === "replace" && !files.length)} onClick={() => void refresh()}>Refresh knowledge</button>
       <Alert message={error} />
     </section>
@@ -369,6 +370,7 @@ function BotView({
         <Status>{bot.stage}</Status>
       </div>
       <Alert message={error || bot.error || ""} />
+      {bot.source_warning && !bot.error && <p role="status">{bot.source_warning}</p>}
       {bot.error && (
         <button
           disabled={busy}
@@ -387,6 +389,10 @@ function BotView({
           {bot.profile && (
             <section className="panel">
               <h2>Domain profile</h2>
+              {bot.profile.domain?.purpose && <p>{bot.profile.domain.purpose}</p>}
+              {bot.profile.terminology?.map((term, i) => (
+                <p key={i}><strong>{term.entity}</strong> · {term.meaning}</p>
+              ))}
               {bot.profile.journeys.map((j, i) => (
                 <div className="journey" key={i}>
                   <h3>{j.task}</h3>
@@ -606,16 +612,12 @@ export function Dashboard() {
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [bots, setBots] = useState<Summary[]>();
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [editing, setEditing] = useState<Draft>();
   const [selected, setSelected] = useState<string>();
   const [creating, setCreating] = useState(location.hash === "#new");
 
   const expired = useCallback(() => {
     setAccount(null);
     setBots(undefined);
-    setDrafts([]);
-    setEditing(undefined);
     setSelected(undefined);
     setError("");
   }, []);
@@ -638,7 +640,6 @@ export function Dashboard() {
     const update = () => {
       const next = location.hash === "#new";
       setCreating(next);
-      if (!next) setEditing(undefined);
       setSelected(undefined);
       setError("");
       window.scrollTo(0, 0);
@@ -716,18 +717,9 @@ export function Dashboard() {
         {creating ? (
           <Onboarding
             account={account}
-            draft={editing}
             cancel={home}
             expired={expired}
-            save={(draft) => {
-              setDrafts((old) => [
-                draft,
-                ...old.filter((item) => item.id !== draft.id),
-              ]);
-              home();
-            }}
-            created={(id) => {
-              setDrafts((old) => old.filter((item) => item.id !== id));
+            created={() => {
               home();
               void loadAccount();
             }}
@@ -745,7 +737,7 @@ export function Dashboard() {
               </button>
             </div>
             {!bots && !error && <p role="status">Loading bots…</p>}
-            {bots?.length === 0 && !drafts.length && (
+            {bots?.length === 0 && (
               <section className="panel empty">
                 <span className="bot-icon" aria-hidden="true">
                   <i />
@@ -755,23 +747,6 @@ export function Dashboard() {
               </section>
             )}
             <section className="bot-list" aria-label="Your bots">
-              {drafts.map((draft) => (
-                <button
-                  key={draft.id}
-                  className="bot-row"
-                  onClick={() => {
-                    setEditing(draft);
-                    location.hash = "new";
-                  }}
-                >
-                  <span className="bot-icon" aria-hidden="true">
-                    <i />
-                  </span>
-                  <strong>{draft.name}</strong>
-                  <Status>Draft · this tab</Status>
-                  <span className="chevron" aria-hidden="true" />
-                </button>
-              ))}
               {bots?.map((bot) => (
                 <button
                   key={bot.id}

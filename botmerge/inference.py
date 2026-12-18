@@ -86,6 +86,20 @@ class Mappings(Strict):
     operations: list[Mapping] = Field(max_length=32)
 
 
+def generation_schema(stage, schema, payload):
+    """Ask for explicit empty fields on the wire. Retain older stored JSON defaults."""
+    wire = schema.model_json_schema()
+    if stage == "profile":
+        for obj in [wire, wire["$defs"]["Domain"], wire["$defs"]["Fact"]]:
+            obj["required"] = list(obj["properties"])
+            for field in obj["properties"].values():
+                field.pop("default", None)
+    elif stage == "mapping":
+        # Avoid expanding the decoder to the global operation ceiling.
+        wire["properties"]["operations"]["maxItems"] = len(payload["operations"])
+    return wire
+
+
 class Gemini:
     """One small manually started run, with a fixed call ceiling and no paid fallback."""
 
@@ -149,7 +163,7 @@ class Gemini:
                 config=types.GenerateContentConfig(
                     system_instruction=prompt,
                     response_mime_type="application/json",
-                    response_json_schema=schema.model_json_schema(),
+                    response_json_schema=generation_schema(stage, schema, payload),
                     max_output_tokens=2048,
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
@@ -175,7 +189,6 @@ class Gemini:
 
 def understand(generator: Generator, page: Page, description: str = "") -> Profile:
     # Bound indexing-time inference while preserving full source-backed passages.
-    selected = []
     size = 0
     # Round-robin by source, then restore document order and original citation IDs.
     groups: dict[str, list[int]] = {}
@@ -224,6 +237,8 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
     ):
         raise ValueError("Profile exceeds field limits")
     normalized = profile.model_copy(deep=True)
+    if normalized.domain.name.casefold() not in " ".join(selected).casefold():
+        normalized.domain.name = ""
     claims: list[Journey | Fact | Term] = [
         *normalized.journeys,
         *normalized.facts,

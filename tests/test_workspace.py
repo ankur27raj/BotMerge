@@ -326,7 +326,11 @@ def test_browser_acceptance(monkeypatch):
         subprocess.run(["node", "web/qa.mjs"], cwd=ROOT, env=child_env, check=True, timeout=120)
         with workspace.connect() as db:
             events = [
-                row["action"] for row in db.execute("SELECT action FROM bm_event ORDER BY revision")
+                row["action"]
+                for row in db.execute(
+                    """SELECT action FROM bm_event JOIN bm_workspace USING (tenant,bot)
+                    WHERE bm_workspace.name LIKE 'Acceptance %' ORDER BY bm_event.revision"""
+                )
             ]
             assert events == [
                 "create",
@@ -718,3 +722,192 @@ def test_concurrent_legacy_publication_preparation_is_shared(setup, monkeypatch)
     from dataclasses import replace
 
     assert knowledge.relevant(replace(page, index={}), "locker") == [] and builds == [1]
+
+
+def test_api_only_exact_path_intake_approval_and_refresh(setup, monkeypatch):
+    from botmerge import intake
+
+    w, provider, actor, tenant, owner = setup
+    site = next(iter(w.sites))
+    calls = []
+    original = intake.fetch
+
+    def observe(origin, path, *args, **kwargs):
+        calls.append(path)
+        return original(origin, path, *args, **kwargs)
+
+    monkeypatch.setattr(intake, "fetch", observe)
+    request_id = uuid4()
+
+    def create(path):
+        return w.create(tenant, "API only", "", [], actor, request_id, endpoint=site + path)
+
+    scope = create("/catalog/count")
+    assert create("/catalog/count") == scope
+    with pytest.raises(Conflict):
+        create("/indicator")
+    for _ in range(3):
+        assert w.work_one()
+    draft = w.get(scope)
+    assert draft["stage"] == "review"
+    assert provider.calls == ["profile", "mapping"] and calls == ["/openapi.json"]
+    (read,) = draft["mapped"]["api"]
+    assert read["path"] == "/catalog/count"
+    assert read["manifest"]["usage"]["use_when"]
+    assert not w.registry.active(scope)
+    with pytest.raises(Conflict):
+        w.change(scope, draft["revision"], actor, "publish")
+    w.change(
+        scope,
+        draft["revision"],
+        actor,
+        "decision",
+        candidate=read["id"],
+        decision="approved",
+        attest=True,
+    )
+    w.change(scope, w.get(scope)["revision"], actor, "publish")
+    published = w.publication(scope)
+    assert published["snapshot"]["prompt"]["context"]["tasks"] == ["Find products"]
+    assert w.admit_viewer(scope.bot, None, owner)
+    assert w.registry.active(scope)["api_snapshot"][1]["origin"] == site
+    w.change(scope, w.get(scope)["revision"], actor, "knowledge")
+    for _ in range(3):
+        assert w.work_one()
+    assert w.get(scope)["sources"] == ["api"]
+    assert w.publication(scope) is published
+    assert calls == ["/openapi.json"] * 2
+
+
+def test_parallel_readers_resume_only_interrupted_branch(setup, monkeypatch):
+    import base64
+    from threading import Barrier
+
+    from botmerge import knowledge, workspace
+
+    w, provider, actor, tenant, _ = setup
+    url = next(iter(w.sites))
+    barrier = Barrier(3)
+    calls = []
+
+    def branch(name, fn):
+        def wrapped(*args):
+            calls.append(name)
+            if calls.count(name) == 1:
+                barrier.wait(5)
+                if name == "api":
+                    raise RuntimeError("private diagnostic")
+            return fn(*args)
+
+        return wrapped
+
+    monkeypatch.setattr(knowledge, "crawl", branch("website", knowledge.crawl))
+    monkeypatch.setattr(knowledge, "read_documents", branch("documents", knowledge.read_documents))
+    monkeypatch.setattr(workspace, "analyze", branch("api", workspace.analyze))
+    doc = {
+        "name": "policy.txt",
+        "content": base64.b64encode(b"Product information is public.").decode(),
+    }
+    scope = w.create(
+        tenant,
+        "Parallel",
+        url,
+        [],
+        actor,
+        documents=[doc],
+        endpoint=url,
+        docs_url=url + "/openapi.json",
+    )
+    assert w.work_one()
+    failed = w.get(scope)
+    assert failed["stage"] == "failed" and "private" not in failed["error"]
+    assert set(failed["collected"]) == {"website", "documents"} and provider.calls == []
+    reloaded = Workspace(w.registry, w.sites, lambda: provider)
+    reloaded.change(scope, failed["revision"], actor, "retry")
+    for _ in range(3):
+        assert reloaded.work_one()
+    assert reloaded.get(scope)["stage"] == "review"
+    assert sorted(calls) == ["api", "api", "documents", "website"]
+    assert provider.calls == ["profile", "mapping"]
+
+
+def test_independent_spec_and_input_boundaries(setup):
+    import json
+
+    from botmerge.transport import fetch
+
+    w, provider, actor, tenant, _ = setup
+    for values in (
+        {},
+        {"docs_url": "http://127.0.0.1:3999/path"},
+        {"endpoint": "https://user:pass@x.invalid"},
+        {"docs_url": "https://x.invalid/spec?secret=value"},
+        {"spec": "{}"},
+    ):
+        with pytest.raises(ValueError):
+            w.create(tenant, "Invalid", "", [], actor, **values)
+    url = next(iter(w.sites))
+    spec = json.loads(fetch(w.sites[url].origin, "/openapi.json", "application/json"))
+    spec["servers"] = [{"url": "https://api.business.invalid"}]
+    scope = w.create(tenant, "File", "", [], actor, spec=json.dumps(spec))
+    for _ in range(3):
+        assert w.work_one()
+    record = w.get(scope)
+    assert record["stage"] == "review"
+    assert record["collected"]["api"]["contract"]["origin"] == "https://api.business.invalid"
+    assert all(p["status"] == "excluded" for p in record["mapped"]["api"] if p["method"] != "GET")
+    assert not w.registry.active(scope)
+    spec.pop("servers")
+    scope = w.create(tenant, "Unbound", "", [], actor, spec=json.dumps(spec))
+    assert w.work_one() and w.work_one()
+    assert "API origin" in w.get(scope)["collected"]["api"]["warning"]
+    assert not w.get(scope)["sources"] and provider.calls.count("mapping") == 1
+
+
+def test_uploaded_website_contract_remains_versioned_and_reusable(setup):
+    from botmerge.transport import fetch
+
+    w, _, actor, tenant, _ = setup
+    site = next(iter(w.sites))
+    original = fetch(w.sites[site].origin, "/openapi.json", "application/json").decode()
+    request_id = uuid4()
+
+    def create():
+        return w.create(
+            tenant,
+            "Uploaded",
+            site,
+            [],
+            actor,
+            request_id,
+            endpoint=site + "/",
+            spec=original,
+            source_name="uploaded",
+        )
+
+    scope = create()
+    assert create() == scope
+    assert w.sites_for(tenant)[site].sources["uploaded"].version == 1
+    for _ in range(3):
+        assert w.work_one()
+
+    def revision():
+        return next(
+            p["manifest"]["source_revision"]
+            for p in w.get(scope)["mapped"]["uploaded"]
+            if p["path"] == "/catalog/count"
+        )
+
+    assert revision() == 1
+    w.register_source(
+        tenant,
+        site,
+        "uploaded",
+        site,
+        original.replace("read-only count", "read-only total"),
+        actor,
+        expected=1,
+    )
+    assert w.get(scope)["stage"] == "queued"
+    assert w.work_one()
+    assert revision() == 2

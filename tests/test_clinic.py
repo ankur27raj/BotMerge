@@ -6,6 +6,7 @@ import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import pytest
 from google.adk.models import Gemini
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
@@ -17,8 +18,6 @@ from demo.workspace import platform
 
 
 def test_calendar_date_arguments():
-    import pytest
-
     schema = {"type": "string", "format": "date"}
     cfg = {
         "input_schema": {"type": "object", "properties": {"day": schema}},
@@ -34,7 +33,10 @@ def test_calendar_date_arguments():
         build_target(cfg, {"day": "2026-02-29"})
 
 
-def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path, monkeypatch):
+@pytest.mark.parametrize("standalone", [False, True])
+def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
+    tmp_path, monkeypatch, standalone
+):
     from botmerge import mcp_runtime
 
     fetch = mcp_runtime.fetch
@@ -81,7 +83,9 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             if "repeat" in terms:
                 assert history[-1]["read"]["name"] == "calendar_availability"
                 day = history[-1]["read"]["arguments"]["day"]
-            if "those" in terms:
+            if "why" in terms:
+                parts = [types.Part.from_function_call(name="decline", args={})]
+            elif "those" in terms:
                 assert len({h["read"]["arguments"]["day"] for h in history if "read" in h}) == 2
                 # Deliberately guess a real prior value. The application must clarify before dispatch.
                 parts = [
@@ -109,7 +113,7 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
                 ]
         yield LlmResponse(content=types.Content(role="model", parts=parts))
 
-    port = 18530
+    port = 18540 if standalone else 18530
     url = f"http://127.0.0.1:{port}"
     clinic = f"http://localhost:{port + 3}"
     password = secrets.token_urlsafe()
@@ -129,23 +133,27 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             return r.json()
 
         post("/v1/login", {"password": password})
-        spec = owner.get(clinic + "/openapi.json").text
-        post(
-            "/v1/sources",
-            {
-                "website": clinic,
-                "source": "calendar",
-                "origin": clinic,
-                "spec": spec,
-                "authorized": True,
-            },
-        )
+        if not standalone:
+            spec = owner.get(clinic + "/openapi.json").text
+            post(
+                "/v1/sources",
+                {
+                    "website": clinic,
+                    "source": "calendar",
+                    "origin": clinic,
+                    "spec": spec,
+                    "authorized": True,
+                },
+            )
         bot = post(
             "/v1/bots",
             {
                 "name": "Appointment desk",
-                "website": clinic,
-                "sources": ["calendar"],
+                **(
+                    {"endpoint": clinic + "/appointments", "source_name": "calendar"}
+                    if standalone
+                    else {"website": clinic, "sources": ["calendar"]}
+                ),
                 "authorized": True,
             },
         )
@@ -161,12 +169,16 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
             {"revision": bot["revision"], "id": read["id"], "decision": "approved", "attest": True},
         )
         bot = post(path + "/publish", {"revision": bot["revision"]})
-        host = urlsplit(bot["host_url"])
-        assert bot["id"] in owner.get(bot["host_url"]).text
         widget = "/v1/widget/" + bot["id"]
-        token = viewer.post(
-            widget + "/sessions", json={"invite": parse_qs(host.fragment)["bm-invite"][0]}
-        ).json()["token"]
+        if standalone:
+            assert bot["host_url"] is None and not reads
+            token = post(widget + "/sessions", {})["token"]
+        else:
+            host = urlsplit(bot["host_url"])
+            assert bot["id"] in owner.get(bot["host_url"]).text
+            token = viewer.post(
+                widget + "/sessions", json={"invite": parse_qs(host.fragment)["bm-invite"][0]}
+            ).json()["token"]
         viewer.headers["Authorization"] = "Bearer " + token
 
         def ask(question):
@@ -185,6 +197,15 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(tmp_path,
                 "citations": ["calendar_availability", "Administrative appointment desk", clinic],
             }
         ]
+        if standalone:
+            assert not packets[-1]["evidence"]
+            before_decline = len(reads)
+            declined = ask("Why is the sky blue?")
+            assert declined["kind"] == "abstain" and "read-only" in declined["answer"]
+            assert not declined["citations"] and len(reads) == before_decline
+            assert packets[-1]["bot_profile"] == {"tasks": ["List appointment slots"]}
+            assert "passages" not in packets[-1]
+            return
         with sqlite3.connect(tmp_path / "appointments.db") as db:
             db.execute("UPDATE availability SET start='11:25' WHERE day='2026-12-15'")
         second = ask("And 2026-12-15?")

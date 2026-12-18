@@ -3,7 +3,7 @@ import { api, ApiError, textError, type Account } from "./api";
 import { Alert } from "./common";
 import { readDocuments } from "./documents";
 
-export type Draft = {
+type Draft = {
   id: string;
   name: string;
   website: string;
@@ -42,6 +42,8 @@ function sourceURL(value: string, label: string, account: Account) {
     account.sites.some((site) => site.url === url.origin);
   if (
     /\s|\\/.test(input) ||
+    url.search ||
+    url.hash ||
     url.username ||
     url.password ||
     (!fixture && (url.protocol !== "https:" || !url.hostname.includes("."))) ||
@@ -88,49 +90,25 @@ async function validateFiles(files: File[]) {
 
 type Props = {
   account: Account;
-  draft?: Draft;
-  save: (draft: Draft) => void;
-  created: (id: string) => void;
+  created: () => void;
   cancel: () => void;
   expired: () => void;
 };
 
-export function Onboarding({
-  account,
-  draft,
-  save,
-  created,
-  cancel,
-  expired,
-}: Props) {
-  const [form, setForm] = useState<Draft>(
-    () =>
-      draft ?? {
-        id: crypto.randomUUID(),
-        name: "",
-        website: "",
-        endpoint: "",
-        docs: "",
-        files: [],
-      },
-  );
+export function Onboarding({ account, created, cancel, expired }: Props) {
+  const [form, setForm] = useState<Draft>({
+    id: crypto.randomUUID(),
+    name: "",
+    website: "",
+    endpoint: "",
+    docs: "",
+    files: [],
+  });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const submitting = useRef(false);
-  const registered = useRef<{
-    website: string;
-    origin: string;
-    file: File;
-    source: string;
-  } | null>(null);
   const spec = form.files.find(isSpec);
-  const hasWebsite = Boolean(form.website.trim());
-  const hasEndpoint = Boolean(form.endpoint.trim());
-  const draftOnly =
-    Boolean(form.docs.trim()) ||
-    (!hasWebsite && (hasEndpoint || form.files.length > 0)) ||
-    hasEndpoint !== Boolean(spec);
 
   function update(change: Partial<Draft>) {
     setError("");
@@ -169,62 +147,32 @@ export function Onboarding({
         (website ?? endpoint ?? docs)?.hostname.replace(/^www\./, "") ||
         form.files[0].name.replace(/\.[^.]+$/, "") ||
         form.files[0].name;
-      if (!website || draftOnly) {
-        save({ ...form, name: name.slice(0, 80) });
-        return;
-      }
       const documents = await readDocuments(
         form.files.filter((file) => !isSpec(file)),
       );
-      const site = account.sites.find((item) => item.url === website.origin);
-      if (!site) await api("/v1/sites", { website: website.origin });
-      const sources: string[] = [];
-      if (spec && endpoint) {
-        const previous = registered.current;
-        if (
-          previous &&
-          previous.file === spec &&
-          previous.website === website.origin &&
-          previous.origin === endpoint.origin
-        ) {
-          sources.push(previous.source);
-        } else {
-          const stem = spec.name
-            .replace(/\.[^.]+$/, "")
-            .toLowerCase()
-            .replace(/[^a-z0-9_]/g, "_");
-          const base = (/^[a-z]/.test(stem) ? stem : "api_" + stem).slice(
-            0,
-            23,
-          );
-          const source = site?.sources.includes(base)
-            ? base + "_" + form.id.slice(0, 8)
-            : base;
-          await api("/v1/sources", {
-            website: website.origin,
-            source,
-            origin: endpoint.origin,
-            spec: await spec.text(),
-            authorized: true,
-          });
-          registered.current = {
-            website: website.origin,
-            origin: endpoint.origin,
-            file: spec,
-            source,
-          };
-          sources.push(source);
-        }
-      }
+      const site = account.sites.find((item) => item.url === website?.origin);
+      if (website && !site) await api("/v1/sites", { website: website.origin });
+      const stem =
+        spec?.name
+          .replace(/\.[^.]+$/, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, "_") || "api";
+      const base = (/^[a-z]/.test(stem) ? stem : "api_" + stem).slice(0, 23);
+      const source = site?.sources.includes(base)
+        ? base + "_" + form.id.slice(0, 8)
+        : base;
       await api("/v1/bots", {
         name: name.slice(0, 80),
-        website: website.origin,
+        website: website?.origin,
+        endpoint: endpoint?.href,
+        docs_url: docs?.href,
+        spec: await spec?.text(),
+        source_name: source,
         documents,
-        sources,
         request_id: form.id,
         authorized: true,
       });
-      created(form.id);
+      created();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) expired();
       else setError(textError(err));
@@ -322,13 +270,10 @@ export function Onboarding({
         <Alert message={error} />
         <div className="submit-row">
           <p>
-            {draftOnly
-              ? "Drafts stay in this tab until you reload or sign out."
-              : "By creating this bot, you confirm you’re authorized to use these sources."}
+            By creating this bot, you confirm you’re authorized to use these
+            sources.
           </p>
-          <button disabled={busy}>
-            {busy ? "Checking…" : draftOnly ? "Save draft" : "Create bot"}
-          </button>
+          <button disabled={busy}>{busy ? "Checking…" : "Create bot"}</button>
         </div>
       </form>
     </section>

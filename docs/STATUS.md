@@ -1,5 +1,7 @@
 # Build status
 
+**18 December · Parallel onboarding and scoped chat.** All source combinations now create persistent bot records. ADK joins the independent readers before profiling and mapping. The final synthetic clinic run passed 7/7 live widget checks after two Gemini mapping 503s and explicit resumes. Scripted browser-enabled regression passed 69/69. Freeze remains on hold and education stays held out. Next checks include broader API compatibility and provider reliability. [Manual checks](MANUAL_ACCEPTANCE.md#try-the-two-page-dashboard) · [Evidence](../evidence/03-build.md#parallel-onboarding-and-scoped-chat--18-december-2026)
+
 **18 December · Reusable bot profiles.** Publications store compact routing data and template digests. Owner-approved MCP manifests include usage guidance. Browser-enabled regression passed 63/63 with scripted inference. Flexible input processing is next. Freeze remains on hold.
 
 **18 December · Two-page owner UI.** Home lists created bots and opens their existing review controls in a dialog. New bot collects optional links and files in a single form and checks for a valid source at submission. The website and source registration screens have been removed. Website-based bots use the existing backend. Other combinations, including inputs with a documentation URL, can be edited as drafts in the current tab until reload or sign-out. Browser-enabled regressions passed 61/61. [Walkthrough](MANUAL_ACCEPTANCE.md#try-the-two-page-dashboard) · [Evidence](../evidence/03-build.md#two-page-owner-interface--18-december-2026)

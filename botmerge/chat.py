@@ -57,10 +57,13 @@ async def answer(workspace, scope, question, mcp_url, credentials, origins, view
         return await workspace.runtime.answer(
             workspace, scope, page, publication, question, mcp_url, credentials, origins, viewer
         )
-    site = workspace.sites_for(scope.tenant)[publication["website"]]
     auth = "Bearer " + secrets.token_urlsafe(32)
-    for source, config in site.sources.items():
-        origins[scope, source] = config.origin
+    for _, cfg in workspace.registry.shared_tools(scope).values():
+        if "origin" in cfg:
+            origins[scope, cfg["source"]] = workspace.public_origin(cfg["origin"])
+        else:
+            site = workspace.sites_for(scope.tenant)[publication["website"]]
+            origins[scope, cfg["source"]] = site.sources[cfg["source"]].origin
     credentials[auth] = scope
     result = {
         "answer": "The published sources do not establish an answer.",

@@ -16,6 +16,7 @@ export interface Summary {
 }
 export interface Proposal {
   id: string;
+  origin?: string;
   path: string;
   source: string;
   status: string;
@@ -36,7 +37,10 @@ export interface Detail extends Summary {
   documents: string[];
   sources: string[];
   error?: string;
+  source_warning?: string;
   profile?: {
+    domain?: { purpose: string };
+    terminology?: { entity: string; meaning: string }[];
     facts?: { topic: string; passage: number; quote: string }[];
     journeys: { task: string; passage: number; quote: string }[];
     gaps: string[];

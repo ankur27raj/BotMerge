@@ -60,3 +60,5 @@ CREATE TABLE IF NOT EXISTS bm_chat_admission (
     tenant uuid NOT NULL, viewer bytea NOT NULL, admitted_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS bm_chat_admission_window ON bm_chat_admission(admitted_at);
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS intake jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS collected jsonb NOT NULL DEFAULT '{}';

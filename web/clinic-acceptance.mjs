@@ -42,6 +42,17 @@ try {
   if (!resume || !(await page.getByRole("link", { name: "Open embedded demo" }).isVisible())) {
     const review = page.getByRole("heading", { name: "Capability review" });
     await review.or(page.getByRole("button", { name: "Retry onboarding" })).first().waitFor();
+    if (resume && !(await review.isVisible())) {
+      stage = "resume interrupted stage";
+      const retry = page.getByRole("button", { name: "Retry onboarding" });
+      await Promise.all([
+        page.waitForResponse(r => r.url().endsWith("/retry") && r.ok()),
+        retry.click(),
+      ]);
+      await page.reload();
+      await openClinic();
+      await review.or(retry).first().waitFor();
+    }
     if (!(await review.isVisible())) throw Error();
     stage = "owner review";
     await page.getByRole("button", { name: "Preview draft passages" }).click();
