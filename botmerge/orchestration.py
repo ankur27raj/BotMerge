@@ -46,8 +46,9 @@ class AdkGeneration(Gemini):
         if self.attempts or len(json.dumps(payload)) > 24000:
             raise ValueError("Inference budget exceeded")
         self.attempts += 1
+        model = self.mapping_model if name == "mapping" else self.model
         receipt = {
-            "model": self.model,
+            "model": model,
             "stage": name,
             "attempt": 1,
             "usage": None,
@@ -69,7 +70,7 @@ class AdkGeneration(Gemini):
             config.response_json_schema = wire_schema
         agent = LlmAgent(
             name=name,
-            model=AdkModel(model=self.model, client=self.client, use_interactions_api=False),
+            model=AdkModel(model=model, client=self.client, use_interactions_api=False),
             instruction=instruction,
             include_contents="none",
             tools=list(tools),

@@ -51,6 +51,7 @@ class Page:
     citations: tuple[str, ...] = ()
     index: dict[str, list[int]] | None = None
     conflicts: tuple[dict, ...] = ()
+    policies: tuple[tuple[int, ...], ...] = ()
 
     def answer(self, question: str) -> dict:
         query = words(question)

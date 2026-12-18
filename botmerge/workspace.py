@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .blueprint import compile_prompt
 from .contracts import VERBS, inventory, parse_spec
 from .discovery import Page, Proposal, approved_config, discover
 from .inference import Generator, Profile, map_candidates, understand
@@ -475,12 +476,15 @@ class Workspace:
         elif profile is None:
             with self.inference(scope) as generator:
                 profile = understand(generator, Page(**page), row["description"]).model_dump()
-            from .knowledge import conflicting_claims, index_passages
+            from .knowledge import conflicting_claims, index_passages, policy_links
 
             page["conflicts"] = conflicting_claims(
                 page["passages"], page.get("citations") or [page["url"]] * len(page["passages"])
             )
-            page["index"] = index_passages(page["passages"], profile.get("facts", []))
+            page["index"] = index_passages(
+                page["passages"], profile["facts"], profile["terminology"]
+            )
+            page["policies"] = policy_links(profile["facts"])
         else:
             pending = [s for s in row["sources"] if s not in mapped]
             if pending:
@@ -717,6 +721,7 @@ class Workspace:
                             {
                                 "page": row["page"],
                                 "profile": row["profile"],
+                                "prompt": compile_prompt(row["profile"]),
                                 "mapped": mapped,
                                 "grants": grants,
                             }
@@ -931,5 +936,7 @@ class Workspace:
         if "conflicts" not in stored:
             citations = stored.get("citations") or [stored["url"]] * len(stored["passages"])
             prepared["conflicts"] = conflicting_claims(stored["passages"], citations)
+        if "prompt" not in row["snapshot"]:
+            row["snapshot"]["prompt"] = compile_prompt(row["snapshot"]["profile"])
         row["page"] = Page(**prepared)
         return row

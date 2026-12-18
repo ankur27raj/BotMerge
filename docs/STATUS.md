@@ -1,5 +1,7 @@
 # Build status
 
+**18 December · Reusable bot profiles.** Publications store compact routing data and template digests. Owner-approved MCP manifests include usage guidance. Browser-enabled regression passed 63/63 with scripted inference. Flexible input processing is next. Freeze remains on hold.
+
 **18 December · Two-page owner UI.** Home lists created bots and opens their existing review controls in a dialog. New bot collects optional links and files in a single form and checks for a valid source at submission. The website and source registration screens have been removed. Website-based bots use the existing backend. Other combinations, including inputs with a documentation URL, can be edited as drafts in the current tab until reload or sign-out. Browser-enabled regressions passed 61/61. [Walkthrough](MANUAL_ACCEPTANCE.md#try-the-two-page-dashboard) · [Evidence](../evidence/03-build.md#two-page-owner-interface--18-december-2026)
 
 **18 December · Website registration.** The local dashboard now accepts a public HTTPS origin directly in **Sites and sources**. Ownership proof is deferred during registration, onboarding and refresh. A registered site can use the signed-in **Preview chat** link after publication. Embedded demo invitations remain limited to provisioned hosts. Browser-enabled regression passed 61/61 in 26.21 s. This checkpoint used synthetic sources and scripted inference. [Evidence](../evidence/03-build.md#website-registration-without-an-ownership-file--18-december-2026) · [Walkthrough](MANUAL_ACCEPTANCE.md#register-a-public-website)

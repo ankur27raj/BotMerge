@@ -150,7 +150,7 @@ def ingest(origin, documents):
     return Page(title, tuple(passages), origin.url + "/", digest, tuple(citations))
 
 
-def index_passages(passages, facts=()):
+def index_passages(passages, facts=(), terminology=()):
     index: dict[str, list[int]] = {}
     for i, passage in enumerate(passages):
         for term in words(passage):
@@ -160,6 +160,11 @@ def index_passages(passages, facts=()):
             positions = index.setdefault(term, [])
             if fact["passage"] not in positions:
                 positions.append(fact["passage"])
+    for term in terminology:
+        for word in words(term["entity"] + " " + term["meaning"]):
+            positions = index.setdefault(word, [])
+            if term["passage"] not in positions:
+                positions.append(term["passage"])
     return index
 
 
@@ -193,8 +198,23 @@ def conflicting_claims(passages, citations):
     return tuple(result)
 
 
+def policy_links(facts):
+    links: dict[int, set[int]] = {}
+    for fact in facts:
+        if fact.get("rule", -1) >= 0:
+            rule = facts[fact["rule"]]["passage"]
+            exception = fact["passage"]
+            if rule != exception:
+                links.setdefault(rule, set()).add(exception)
+    return tuple((i, *sorted(linked)) for i, linked in sorted(links.items()))
+
+
 def knowledge_selection(page, question):
     selected = relevant(page, question)
+    # Never remove a material qualification from an otherwise relevant policy.
+    for group in page.policies:
+        if set(group).intersection(selected):
+            selected = list(dict.fromkeys([selected[0], *group, *selected]))[:3]
     query = words(question)
     for conflict in page.conflicts:
         members = set(conflict["members"])

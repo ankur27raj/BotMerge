@@ -10,6 +10,7 @@ from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .contracts import deref
 from .discovery import Page, Proposal, words
 from .settings import gemini_key
 
@@ -31,15 +32,36 @@ class Journey(Strict):
     quote: str = Field(min_length=1, max_length=500)
 
 
+class Domain(Strict):
+    name: str = Field(default="", max_length=100)
+    industry: str = Field(default="", max_length=80)
+    purpose: str = Field(default="", max_length=240)
+    audience: str = Field(default="", max_length=120)
+    offerings: list[str] = Field(default_factory=list, max_length=6)
+
+
+class Term(Strict):
+    entity: str = Field(min_length=1, max_length=60)
+    meaning: str = Field(min_length=1, max_length=140)
+    passage: int = Field(ge=0)
+
+
 class Fact(Strict):
+    kind: Literal["fact", "rule", "exception", "restriction"] = "fact"
+    condition: str = Field(default="", max_length=200)
+    # Index into the same profile, for an exception documented separately.
+    rule: int = Field(default=-1, ge=-1)
+
     topic: str = Field(min_length=1, max_length=80)
     passage: int = Field(ge=0)
     quote: str = Field(min_length=1, max_length=500)
 
 
 class Profile(Strict):
+    domain: Domain = Field(default_factory=Domain)
+    terminology: list[Term] = Field(default_factory=list, max_length=8)
     facts: list[Fact] = Field(default_factory=list, max_length=16)
-    journeys: list[Journey] = Field(min_length=1, max_length=12)
+    journeys: list[Journey] = Field(max_length=12)
     gaps: list[str] = Field(max_length=8)
 
 
@@ -55,6 +77,8 @@ class Mapping(Strict):
     reason: str = Field(min_length=1, max_length=500)
     journey: int = Field(ge=-1)
     fields: list[str]
+    use_when: str = Field(default="", max_length=200)
+    avoid_when: str = Field(default="", max_length=160)
     optional_inputs: list[str] = Field(default_factory=list, max_length=8)
 
 
@@ -73,7 +97,8 @@ class Gemini:
         if not key:
             raise ValueError("Set BOTMERGE_GEMINI_API_KEY locally for the billing-disabled project")
         self.model = os.getenv("BOTMERGE_GEMINI_MODEL", "gemini-3.5-flash-lite")
-        if self.model not in {
+        self.mapping_model = os.getenv("BOTMERGE_MAPPING_MODEL", self.model)
+        if not {self.model, self.mapping_model} <= {
             "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
             "gemini-3.8-flash",
@@ -105,11 +130,12 @@ class Gemini:
             or len(encoded) > 24000
         ):
             raise ValueError("Evaluation budget exceeded")
+        model = self.mapping_model if stage == "mapping" else self.model
         prompt = (PROMPTS / f"{stage}.txt").read_text()
         self.attempts += 1
         receipt = {
             "stage": stage,
-            "model": self.model,
+            "model": model,
             "attempt": self.attempts,
             "usage": None,
             "outcome": "provider_error",
@@ -118,7 +144,7 @@ class Gemini:
         started = perf_counter()
         try:
             response = self.client.models.generate_content(
-                model=self.model,
+                model=model,
                 contents=encoded,
                 config=types.GenerateContentConfig(
                     system_instruction=prompt,
@@ -138,7 +164,7 @@ class Gemini:
             ) from None
         finally:
             receipt["latency_ms"] = round((perf_counter() - started) * 1000)
-        receipt["model"] = response.model_version or self.model
+        receipt["model"] = response.model_version or model
         if response.usage_metadata:
             receipt["usage"] = response.usage_metadata.model_dump(exclude_none=True)
         receipt["outcome"] = "invalid_structured_output"
@@ -151,11 +177,21 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
     # Bound indexing-time inference while preserving full source-backed passages.
     selected = []
     size = 0
-    for passage in page.passages:
-        if size + len(passage) > 12000:
-            break
-        selected.append(passage)
-        size += len(passage)
+    # Round-robin by source, then restore document order and original citation IDs.
+    groups: dict[str, list[int]] = {}
+    for i in range(len(page.passages)):
+        groups.setdefault(page.citations[i] if page.citations else page.url, []).append(i)
+    ids = []
+    while groups:
+        for source in list(groups):
+            i = groups[source].pop(0)
+            if not groups[source]:
+                del groups[source]
+            if size + len(page.passages[i]) <= 12000:
+                ids.append(i)
+                size += len(page.passages[i])
+    ids.sort()
+    selected = [page.passages[i] for i in ids]
     payload: dict = {"passages": selected}
     if description:
         payload["owner_description"] = description
@@ -168,7 +204,34 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
             or journey.quote not in selected[journey.passage]
         ):
             raise ValueError("Unverified profile citation")
-    return profile
+    for term in profile.terminology:
+        if (
+            term.passage >= len(ids)
+            or term.entity.casefold() not in selected[term.passage].casefold()
+        ):
+            raise ValueError("Unverified terminology")
+    for fact in profile.facts:
+        if fact.condition and fact.condition not in fact.quote:
+            raise ValueError("Unverified condition")
+        if fact.rule != -1 and (
+            fact.kind not in {"exception", "restriction"}
+            or fact.rule >= len(profile.facts)
+            or profile.facts[fact.rule].kind != "rule"
+        ):
+            raise ValueError("Unverified policy link")
+    if any(len(value) > 120 for value in profile.domain.offerings) or any(
+        len(value) > 400 for value in profile.gaps
+    ):
+        raise ValueError("Profile exceeds field limits")
+    normalized = profile.model_copy(deep=True)
+    claims: list[Journey | Fact | Term] = [
+        *normalized.journeys,
+        *normalized.facts,
+        *normalized.terminology,
+    ]
+    for item in claims:
+        item.passage = ids[item.passage]
+    return normalized
 
 
 def map_candidates(
@@ -221,11 +284,12 @@ def map_candidates(
                 key,
             ),
         )
+        op = deref(spec, spec["paths"][path])["get"]
         params = manifest.get("parameters", {})
         return {
             "path": path,
-            "summary": spec["paths"][path]["get"].get("summary"),
-            "description": str(spec["paths"][path]["get"].get("description") or "")[:560],
+            "summary": str(op.get("summary") or "")[:320],
+            "description": str(op.get("description") or "")[:560],
             "required_inputs": [k for k, v in params.items() if v["required"]],
             "optional_inputs": [k for k, v in params.items() if not v["required"]][:32],
             "response_fields": ranked[:24],
@@ -234,7 +298,12 @@ def map_candidates(
 
     packets = [packet(path, p) for path, p in allowed.items()]
     selection = generator.generate(
-        "mapping", {"journeys": profile.model_dump()["journeys"], "operations": packets}, Mappings
+        "mapping",
+        {
+            **profile.model_dump(include={"domain", "terminology", "journeys"}),
+            "operations": packets,
+        },
+        Mappings,
     )
     choices = {m.path: m for m in selection.operations}
     if len(choices) != len(selection.operations) or choices.keys() != allowed.keys():
@@ -260,6 +329,12 @@ def map_candidates(
             ):
                 raise ValueError("Unsupported field or evidence reference")
             manifest = {**p.manifest, "proposed_fields": m.fields, "journey": m.journey}
+            use_when = m.use_when.strip() or profile.journeys[m.journey].task
+            avoid_when = m.avoid_when.strip() or "Unrelated requests or state changes"
+            manifest["usage"] = {"use_when": use_when, "avoid_when": avoid_when}
+            manifest["description"] = (
+                f"{manifest['description'][:500]} | Use for: {use_when}. Avoid: {avoid_when}."
+            )
             if "parameters" in manifest:
                 params = manifest["parameters"]
                 if not set(m.optional_inputs) <= params.keys():

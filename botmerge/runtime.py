@@ -251,9 +251,7 @@ class Runtime:
                 "terms_in_order": terms,
                 "unmatched_content_terms": len(query_words - set(keywords) - _SYNTAX),
                 "request_history": history,
-                "business_tasks": [
-                    j["task"] for j in publication["snapshot"]["profile"]["journeys"][:4]
-                ],
+                "bot_profile": publication["snapshot"]["prompt"]["context"],
                 "evidence": [
                     {
                         "id": i,
@@ -285,10 +283,21 @@ class Runtime:
             if passage not in selected or not quote.strip() or quote not in page.passages[passage]:
                 raise Denied("Unknown evidence")
             record["passage"] = passage
-            source = page.citations[passage] if page.citations else page.url
-            # Keep the full source passage so a partial quote cannot remove its qualifications.
+            ids = {passage}
+            for group in page.policies:
+                if passage in group:
+                    ids.update(group)
+            if not ids.issubset(selected):
+                # A linked qualification fell outside the safe retrieval window.
+                return {"completed": False}
+            evidence_ids = sorted(ids)
+            sources = [page.citations[i] for i in evidence_ids] if page.citations else [page.url]
             parts.append(
-                {"kind": "knowledge", "text": page.passages[passage], "citations": [source]}
+                {
+                    "kind": "knowledge",
+                    "text": " ".join(page.passages[i] for i in evidence_ids),
+                    "citations": list(dict.fromkeys(sources)),
+                }
             )
             return {"completed": True}
 
@@ -301,6 +310,13 @@ class Runtime:
                 raise Denied("Unknown parameter")
             record["missing_parameter"] = parameter
             result.update(kind="clarify", answer=f"Which {parameter} should I use?")
+            return {"completed": True}
+
+        def decline() -> dict:
+            """Decline an unrelated or prohibited task. Do not combine with other actions."""
+            result.update(
+                answer="I can only answer questions about this business and its approved read-only services."
+            )
             return {"completed": True}
 
         def clarify_reference() -> dict:
@@ -317,9 +333,14 @@ class Runtime:
                 "cite",
                 "clarify",
                 "clarify_reference",
+                "decline",
             }:
                 raise Denied("Unknown tool")
             category = "live" if tool.name in entries else "local"
+            if tool.name in {"decline", "clarify", "clarify_reference"}:
+                if used:
+                    raise Denied("Turn limit reached")
+                used.add("live")
             if category in used or len(used) >= 2:
                 raise Denied("Turn limit reached")
             used.add(category)
@@ -390,7 +411,7 @@ class Runtime:
                         "chat",
                         {"terms_in_order": terms},
                         (PROMPTS / "chat.txt").read_text(),
-                        tools=[toolset, cite, clarify, clarify_reference],
+                        tools=[toolset, cite, clarify, clarify_reference, decline],
                         before_model=prepare,
                         after_agent=remember,
                         conversation=conversation,
