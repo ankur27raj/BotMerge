@@ -20,35 +20,25 @@ try {
   await page.goto(base);
   await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("heading", { name: "Your chatbots" }).waitFor();
-  if (resume) {
-    await page.getByText("Context acceptance", { exact: true }).click();
+  await page.getByRole("heading", { name: "Your bots" }).waitFor();
+  const openClinic = async () => {
+    await page.getByRole("button", { name: /Context acceptance/ }).first().click();
     await page.getByRole("heading", { name: "Context acceptance" }).waitFor();
-  } else {
-    stage = "source registration";
-    await page.goto(base + "/#connections");
-    await page.getByLabel("Registered website").selectOption(clinic);
-    await page.getByLabel("Source identifier").fill("calendar");
-    await page.getByLabel("API origin", { exact: true }).fill(clinic);
-    const original = await page.request.get(clinic + "/openapi.json");
-    await page.getByLabel("OpenAPI document").setInputFiles({
-      name: "calendar.json", mimeType: "application/json", buffer: await original.body(),
-    });
-    await page.getByLabel("I have business authority").check();
-    await page.getByRole("button", { name: "Register source" }).click();
-    await page.getByText("Registered calendar.", { exact: true }).waitFor();
+  };
+  if (!resume) {
     stage = "onboarding";
-    await page.goto(base + "/#new");
-    await page.getByLabel("Chatbot name").fill("Context acceptance");
-    await page.getByRole("combobox").selectOption(clinic);
-    await page.getByLabel("Business description").fill(clinicFacts.description);
-    await page.getByLabel("Supporting documents").setInputFiles({
-      name: "desk-policy.txt", mimeType: "text/plain", buffer: Buffer.from(policy),
-    });
-    await page.getByLabel("calendar", { exact: true }).check();
-    await page.getByLabel("I am authorized to onboard").check();
-    await page.getByRole("button", { name: "Start onboarding" }).click();
+    await page.getByRole("button", { name: "New bot" }).click();
+    await page.getByLabel("Bot name").fill("Context acceptance");
+    await page.getByLabel("Website").fill(clinic);
+    await page.getByLabel("API endpoint").fill(clinic);
+    const original = await page.request.get(clinic + "/openapi.json");
+    await page.getByLabel("Upload files").setInputFiles([
+      { name: "calendar.json", mimeType: "application/json", buffer: await original.body() },
+      { name: "desk-policy.txt", mimeType: "text/plain", buffer: Buffer.from(policy) },
+    ]);
+    await page.getByRole("button", { name: "Create bot" }).click();
   }
+  await openClinic();
   if (!resume || !(await page.getByRole("link", { name: "Open embedded demo" }).isVisible())) {
     const review = page.getByRole("heading", { name: "Capability review" });
     await review.or(page.getByRole("button", { name: "Retry onboarding" })).first().waitFor();
@@ -82,6 +72,7 @@ try {
   async function viewer(label) {
     stage = label + " admission";
     await page.reload();
+    await openClinic();
     const invite = await page.getByRole("link", { name: "Open embedded demo" }).getAttribute("href");
     const context = await browser.newContext();
     const host = await context.newPage();

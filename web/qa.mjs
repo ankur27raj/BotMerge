@@ -57,6 +57,18 @@ async function clickAndConfirm(label, route) {
     page.getByRole("button", { name: label, exact: true }).click(),
   ]);
   assert.ok(response.ok(), label + " returned " + response.status());
+  return response;
+}
+let selectedBot;
+async function openBot(id) {
+  assert.match(id, /^[\da-f-]{36}$/i);
+  selectedBot = id;
+  await page.locator('[data-bot-id="' + id + '"]').click();
+  await page.getByRole("dialog").waitFor();
+}
+async function reopenBot() {
+  await page.reload();
+  await openBot(selectedBot);
 }
 async function waitForOnboarding(ready) {
   const retry = page.getByRole("button", { name: "Retry onboarding" });
@@ -64,7 +76,7 @@ async function waitForOnboarding(ready) {
   if (await ready.isVisible()) return;
   await clickAndConfirm("Retry onboarding", "/retry");
   observed("Retried failed onboarding from the owner dashboard");
-  await page.reload();
+  await reopenBot();
   await ready.or(retry).first().waitFor();
   assert.ok(
     await ready.isVisible(),
@@ -72,7 +84,7 @@ async function waitForOnboarding(ready) {
   );
 }
 async function widget() {
-  await page.reload();
+  await reopenBot();
   const url = await page
     .getByRole("link", { name: "Open embedded demo" })
     .getAttribute("href");
@@ -146,17 +158,19 @@ async function ask(host, chat, question, kind, match) {
   });
 }
 async function publishBasic() {
-  await page.getByRole("button", { name: "New chatbot" }).click();
+  await page.getByRole("button", { name: "New bot" }).click();
   const name = "Acceptance " + randomUUID().slice(0, 8);
-  await page.getByLabel("Chatbot name").fill(name);
-  await page.getByLabel("I am authorized to onboard").check();
-  await clickAndConfirm("Start onboarding", "/v1/bots");
+  await page.getByLabel("Bot name").fill(name);
+  await page
+    .getByLabel("Website")
+    .fill("http://localhost:" + (Number(base.port) + 1));
+  const response = await clickAndConfirm("Create bot", "/v1/bots");
+  const bot = (await response.json()).id;
+  await openBot(bot);
   await waitForOnboarding(
     page.getByRole("button", { name: "Publish chatbot" }),
   );
-  const bot = new URL(page.url()).hash.slice(1);
-  assert.match(bot, /^[\da-f-]{36}$/i);
-  await page.reload();
+  await reopenBot();
   await page.getByRole("heading", { name }).waitFor();
   assert.equal(
     (await context.request.get(new URL("/widget/" + bot, base).href)).status(),
@@ -169,28 +183,61 @@ try {
   await page.goto(base.href);
   await page.getByLabel("Owner password").fill(password);
   await clickAndConfirm("Sign in", "/v1/login");
-  await page.getByRole("heading", { name: "Your chatbots" }).waitFor();
+  await page.getByRole("heading", { name: "Your bots" }).waitFor();
   observed("Signed in through owner UI");
 
   if (process.env.BOTMERGE_TEST_BROWSER === "1") {
-    const website = "https://business.invalid";
-    await page.getByRole("button", { name: "Sites and sources" }).click();
-    await page.getByLabel("Website origin").fill(website);
-    await clickAndConfirm("Register website", "/v1/sites");
-    await page.getByText("Registered " + website + ".", { exact: true }).waitFor();
-    await page.getByRole("combobox", { name: "Registered website" }).selectOption(website);
-    await page.getByRole("button", { name: "All chatbots" }).click();
-    await page.getByRole("button", { name: "New chatbot" }).click();
-    await page.getByRole("combobox", { name: "Website" }).selectOption(website);
-    await page.goto(base.href);
-    await page.getByRole("heading", { name: "Your chatbots" }).waitFor();
-    observed("Registered a website for API selection and onboarding without a file");
+    await page.getByRole("button", { name: "New bot" }).click();
+    await page.getByRole("button", { name: "Create bot" }).click();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: /Add a website/ })
+      .waitFor();
+    await page.getByLabel("Website").fill("invalid text");
+    await page.getByRole("button", { name: "Create bot" }).click();
+    await page.getByRole("alert").filter({ hasText: /valid/ }).waitFor();
+    await page.getByLabel("Website").fill("");
+    for (const [field, url] of [
+      ["API endpoint", "https://api.business.invalid/v1/items"],
+      ["API documentation URL", "docs.business.invalid/api"],
+    ]) {
+      await page.getByLabel(field).fill(url);
+      await page.getByRole("button", { name: "Save draft" }).click();
+      await page
+        .getByRole("button", { name: /Draft · this tab/ })
+        .first()
+        .click();
+      assert.equal(await page.getByLabel(field).inputValue(), url);
+      await page.getByLabel(field).fill("");
+    }
+    const upload = page.getByLabel("Upload files");
+    await upload.setInputFiles({
+      name: "empty.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.alloc(0),
+    });
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("alert").filter({ hasText: /empty/ }).waitFor();
+    await page.getByRole("button", { name: "Remove empty.txt" }).click();
+    await upload.setInputFiles({
+      name: "desk.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Synthetic office hours"),
+    });
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: /Draft · this tab/ }).click();
+    await page.getByRole("button", { name: "Remove desk.txt" }).waitFor();
+    await page.getByRole("button", { name: "All bots" }).click();
+    await page.getByRole("heading", { name: "Your bots" }).waitFor();
+    observed(
+      "Validated empty, invalid, endpoint-only, documentation-only and file-only input",
+    );
   }
 
   let bot = process.env.BOTMERGE_RESUME_BOT;
   if (bot) {
     assert.match(bot, /^[\da-f-]{36}$/i);
-    await page.goto(base.href + "#" + bot);
+    await openBot(bot);
     await page.getByRole("link", { name: "Open embedded demo" }).waitFor();
     observed("Restored published bot after service restart");
   } else {
@@ -199,7 +246,7 @@ try {
     if (savedDraft) {
       bot = savedDraft;
       assert.match(bot, /^[\da-f-]{36}$/i);
-      await page.goto(base.href + "#" + bot);
+      await openBot(bot);
       await page.getByRole("button", { name: "Retry onboarding" }).waitFor();
       observed("Opened the persisted, failed catalog draft");
       await waitForOnboarding(card);
@@ -258,7 +305,7 @@ try {
     await gap.getByLabel("Clarification answer (optional)").fill(answer);
     await gap.getByRole("button", { name: "Reject", exact: true }).click();
     await gap.getByText("rejected", { exact: true }).waitFor();
-    await page.reload();
+    await reopenBot();
     await gap.getByText(answer, { exact: true }).waitFor();
     observed("Owner clarification remained visible after reload");
     await clickAndConfirm("Publish changes", "/publish");
@@ -273,8 +320,13 @@ try {
   if (!process.env.BOTMERGE_KEEP_PUBLISHED) {
     page.once("dialog", (d) => d.accept());
     await clickAndConfirm("Revoke access", "/revoke");
-    await page.locator('article[data-path="/catalog/count"]').getByText("rejected", {exact:true}).waitFor();
-    observed("Owner revoked the active catalog grant while the widget remained published");
+    await page
+      .locator('article[data-path="/catalog/count"]')
+      .getByText("rejected", { exact: true })
+      .waitFor();
+    observed(
+      "Owner revoked the active catalog grant while the widget remained published",
+    );
     page.once("dialog", (d) => d.accept());
     await clickAndConfirm("Unpublish", "/unpublish");
     assert.equal(

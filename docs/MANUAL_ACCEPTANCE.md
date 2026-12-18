@@ -12,14 +12,16 @@ npm --prefix web run build
 
 Open the [owner dashboard](http://127.0.0.1:8790/). Use the password at `.botmerge/manual-acceptance/owner-password`, or the initial owner password you supplied when provisioning that directory. The clinic and dashboard use local ports 8790–8793.
 
-## Register a public website
+## Try the two-page dashboard
 
-In [Sites and sources](http://127.0.0.1:8790/#connections), enter the site's HTTPS origin without a page path and choose **Register website**. Select it under **Register an API source** or in [New chatbot](http://127.0.0.1:8790/#new). The crawler checks reachability and robots.txt during onboarding. After local publication, choose **Preview chat** from your signed-in dashboard. Registered sites require no ownership file for onboarding or refresh.
+On [Your bots](http://127.0.0.1:8790/#list), select [New bot](http://127.0.0.1:8790/#new). Submit the empty form, then try an invalid link. Both should show an error. Enter a main website address such as `www.example.com` to use HTTPS automatically. Bot names are optional. Each supplied source must pass the form checks.
+
+For an API endpoint, documentation link or file alone, choose **Save draft** and open the draft on Home to check that the input is still there. These combinations await backend support. Drafts remain in this tab until reload, tab close or sign-out.
 
 ## Onboard and publish the built-in clinic
 
-1. Save the clinic’s [original OpenAPI JSON](http://localhost:8793/openapi.json) as `clinic-openapi.json`. In [Connections](http://127.0.0.1:8790/#connections), select the registered website `http://localhost:8793`, enter source identifier `calendar` and API origin `http://localhost:8793`, attach the file, attest and choose **Register source**.
-2. In [New chatbot](http://127.0.0.1:8790/#new), enter **Acceptance clinic**, choose the same website and select **calendar**. Enter “Visitors check appointment slot start times and tentative or confirmed status for a date. Reception also answers collection and opening-hours questions.” Attach a synthetic `desk-policy.txt` containing “Weekend collection closes at noon on Saturday.” Attest and choose **Start onboarding**.
+1. Save the clinic’s [original OpenAPI JSON](http://localhost:8793/openapi.json) as `calendar.json`. Make a synthetic `desk-policy.txt` containing “Weekend collection closes at noon on Saturday.”
+2. In [New bot](http://127.0.0.1:8790/#new), enter **Acceptance clinic** and use `http://localhost:8793` for both **Website** and **API endpoint**. Leave **API documentation URL** blank. Choose both files, click **Create bot**, then open the **Acceptance clinic** row on Home.
 3. In **Preview draft passages**, check for the uploaded sentence with a document citation and opening hours from the website’s `/hours` page. Expand **Domain profile → Extracted facts**. Check each quote against its source. Expect Saturday noon for collection, the distinction between tentative and confirmed slots, and weekday opening at eight. Topic titles can vary. In **Capability review**, expect `GET /appointments`, required input `day`, and fields `slots[].start` and `slots[].status`. The booking POST must be excluded and `internal_note` must be absent. If the proposal misses a required field or exposes an unexpected field, record the first result and stop before approval.
 4. Attest to the reviewed GET, choose **Approve**, then **Publish chatbot**. Open **Open embedded demo** in a separate browser profile and click **Open chat**. Use a new invitation from the owner dashboard for each additional viewer.
 
@@ -65,7 +67,7 @@ Expect upstream statuses **200, 403, 403, 200** for own, other, other, own. Alph
 
 ## Record latency and usage
 
-In the browser Network panel, record the duration and HTTP status of the widget’s `/sessions` and `/messages` requests. Record model latency and reported tokens separately. With the dashboard running, copy the bot UUID from the owner page URL after `#` and run this read-only query from the repository root. The protected fixture writes its own `measurements.json`.
+In the browser Network panel, record the duration and HTTP status of the widget’s `/sessions` and `/messages` requests. Record model latency and reported tokens separately. With the dashboard running, open the bot on Home and copy its UUID from the Network panel’s `/v1/bots/<UUID>` request and run this read-only query from the repository root. The protected fixture writes its own `measurements.json`.
 
 ```sh
 .venv/bin/python - BOT_UUID <<'PY'

@@ -17,7 +17,7 @@ import {
 } from "./api";
 import { Alert, Brand, Status } from "./common";
 
-import { Connections } from "./connections";
+import { Onboarding, type Draft } from "./onboarding";
 import { readDocuments } from "./documents";
 
 function Login({ signedIn }: { signedIn: (a: Account) => void }) {
@@ -42,16 +42,8 @@ function Login({ signedIn }: { signedIn: (a: Account) => void }) {
       <section className="login-brand">
         <Brand />
         <div>
-          <p className="eyebrow">Owner workspace</p>
-          <h1>
-            Chatbot review
-            <br />
-            and publication
-          </h1>
-          <p>
-            Review the knowledge and API capabilities your chatbot can share
-            with customers.
-          </p>
+          <h1>Your bots</h1>
+          <p>Sign in to create and manage your bots.</p>
         </div>
       </section>
       <form onSubmit={submit} className="login-form">
@@ -72,155 +64,6 @@ function Login({ signedIn }: { signedIn: (a: Account) => void }) {
         </button>
       </form>
     </main>
-  );
-}
-
-function Setup({
-  account,
-  created,
-  back,
-}: {
-  account: Account;
-  created: (id: string) => void;
-  back: () => void;
-}) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
-  const [requestId] = useState(() => crypto.randomUUID());
-  const [website, setWebsite] = useState(account.sites[0]?.url || "");
-  const [sources, setSources] = useState<string[]>([]);
-  const [authorized, setAuthorized] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const site = account.sites.find((s) => s.url === website);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api<{ id: string }>("/v1/bots", {
-        name: name.trim(),
-        request_id: requestId,
-        description: description.trim(),
-        documents: await readDocuments(files),
-        website,
-        sources,
-        authorized,
-      });
-      created(result.id);
-    } catch (err) {
-      setError(textError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <button className="back" onClick={back}>
-        All chatbots
-      </button>
-      <h1>New chatbot</h1>
-      <form onSubmit={submit} className="panel form-panel">
-        <label>
-          Chatbot name
-          <input
-            required
-            maxLength={80}
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Customer help"
-          />
-        </label>
-        <label>
-          Business description (optional)
-          <textarea
-            rows={3}
-            maxLength={500}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
-        <label>
-          Supporting documents (optional)
-          <input
-            type="file"
-            multiple
-            accept=".pdf,.docx,.txt"
-            aria-describedby="document-help"
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-          />
-        </label>
-        <p className="help" id="document-help">
-          Use up to three synthetic PDF, DOCX or TXT files, each 512 KiB or
-          smaller.
-        </p>
-        <label>
-          Website
-          <select
-            value={website}
-            required
-            onChange={(e) => {
-              setWebsite(e.target.value);
-              setSources([]);
-              setAuthorized(false);
-            }}
-          >
-            {account.sites.map((s) => (
-              <option key={s.url}>{s.url}</option>
-            ))}
-          </select>
-        </label>
-        {account.sites.length === 0 && (
-          <p className="help">
-            Register a website in <a href="#connections">Sites and sources</a>{" "}
-            before starting onboarding.
-          </p>
-        )}
-        <fieldset>
-          <legend>API sources</legend>
-          <p className="help">
-            Select sources to discover live capabilities, or leave empty for
-            website knowledge only.
-          </p>
-          {site?.sources.map((source) => (
-            <label className="check" key={source}>
-              <input
-                type="checkbox"
-                checked={sources.includes(source)}
-                onChange={(e) =>
-                  setSources((old) =>
-                    e.target.checked
-                      ? [...old, source]
-                      : old.filter((s) => s !== source),
-                  )
-                }
-              />
-              {source}
-            </label>
-          ))}
-        </fieldset>
-        <label className="check">
-          <input
-            required
-            type="checkbox"
-            checked={authorized}
-            onChange={(e) => setAuthorized(e.target.checked)}
-          />
-          I am authorized to onboard this website and the selected API sources.
-        </label>
-        <Alert message={error} />
-        <div className="actions">
-          <button disabled={busy || !authorized || !name.trim() || !site}>
-            {busy ? "Starting…" : "Start onboarding"}
-          </button>
-          <button type="button" className="quiet" onClick={back}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </>
   );
 }
 
@@ -498,7 +341,7 @@ function BotView({
     return (
       <>
         <button className="back" onClick={back}>
-          All chatbots
+          Close
         </button>
         <p role="status">Opening chatbot…</p>
         <Alert message={error} />
@@ -516,11 +359,10 @@ function BotView({
   return (
     <>
       <button className="back" onClick={back}>
-        All chatbots
+        Close
       </button>
       <div className="page-head">
         <div>
-          <p className="eyebrow">Chatbot workspace</p>
           <h1>{bot.name}</h1>
           <p className="subtitle">{bot.website}</p>
         </div>
@@ -735,16 +577,49 @@ function BotView({
   );
 }
 
+function BotDialog({
+  close,
+  children,
+}: {
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog
+      className="bot-dialog"
+      ref={dialog}
+      aria-label="Bot details"
+      onCancel={close}
+    >
+      {children}
+    </dialog>
+  );
+}
+
 export function Dashboard() {
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [error, setError] = useState("");
-  const [bots, setBots] = useState<Summary[]>([]);
-  const [view, setView] = useState(location.hash.slice(1) || "list");
+  const [bots, setBots] = useState<Summary[]>();
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [editing, setEditing] = useState<Draft>();
+  const [selected, setSelected] = useState<string>();
+  const [creating, setCreating] = useState(location.hash === "#new");
+
   const expired = useCallback(() => {
     setAccount(null);
-    setBots([]);
+    setBots(undefined);
+    setDrafts([]);
+    setEditing(undefined);
+    setSelected(undefined);
     setError("");
   }, []);
+
   const loadAccount = useCallback(async () => {
     setError("");
     try {
@@ -754,30 +629,50 @@ export function Dashboard() {
       else setError(textError(err));
     }
   }, [expired]);
+
   useEffect(() => {
     void loadAccount();
   }, [loadAccount]);
+
   useEffect(() => {
-    const update = () => setView(location.hash.slice(1) || "list");
+    const update = () => {
+      const next = location.hash === "#new";
+      setCreating(next);
+      if (!next) setEditing(undefined);
+      setSelected(undefined);
+      setError("");
+      window.scrollTo(0, 0);
+    };
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
-  const navigate = (next: string) => {
-    location.hash = next;
-    setView(next);
-    setError("");
-  };
+
+  function home() {
+    location.hash = "list";
+  }
+
   const refresh = useCallback(async () => {
     try {
       setBots(await api<Summary[]>("/v1/bots"));
+      setError("");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) expired();
       else setError(textError(err));
     }
   }, [expired]);
+
+  const pending = bots?.some((bot) =>
+    ["queued", "understanding", "mapping"].includes(bot.stage),
+  );
   useEffect(() => {
-    if (account) void refresh();
-  }, [account, view, refresh]);
+    if (!account || creating || selected) return;
+    void refresh();
+    if (pending) {
+      const timer = setInterval(refresh, 3000);
+      return () => clearInterval(timer);
+    }
+  }, [account, creating, selected, pending, refresh]);
+
   if (account === undefined)
     return (
       <main className="shell">
@@ -788,24 +683,25 @@ export function Dashboard() {
             <button onClick={() => void loadAccount()}>Retry</button>
           </>
         ) : (
-          <p>Opening workspace…</p>
+          <p role="status">Opening workspace…</p>
         )}
       </main>
     );
   if (!account) return <Login signedIn={setAccount} />;
   return (
-    <>
+    <div className="owner">
       <header className="top">
         <div className="shell bar">
-          <Brand />
-          <span className="workspace">Owner workspace</span>
+          <a href="#list" aria-label="BotMerge home">
+            <Brand />
+          </a>
           <button
             className="signout"
             onClick={async () => {
               try {
                 await api("/v1/logout", {});
                 expired();
-                navigate("list");
+                home();
               } catch (err) {
                 setError(textError(err));
               }
@@ -817,72 +713,96 @@ export function Dashboard() {
       </header>
       <main className="shell content">
         <Alert message={error} />
-        {view === "new" ? (
-          <Setup
+        {creating ? (
+          <Onboarding
             account={account}
-            back={() => navigate("list")}
-            created={(id) => navigate(id)}
+            draft={editing}
+            cancel={home}
+            expired={expired}
+            save={(draft) => {
+              setDrafts((old) => [
+                draft,
+                ...old.filter((item) => item.id !== draft.id),
+              ]);
+              home();
+            }}
+            created={(id) => {
+              setDrafts((old) => old.filter((item) => item.id !== id));
+              home();
+              void loadAccount();
+            }}
           />
-        ) : view === "connections" ? (
-          <Connections
-            account={account}
-            back={() => navigate("list")}
-            refresh={loadAccount}
-          />
-        ) : view === "list" ? (
+        ) : (
           <>
-            <div className="page-head">
-              <div>
-                <p className="eyebrow">Workspace</p>
-                <h1>Your chatbots</h1>
-              </div>
-              <div className="actions">
-                <button
-                  className="secondary"
-                  onClick={() => navigate("connections")}
-                >
-                  Sites and sources
-                </button>
-                <button onClick={() => navigate("new")}>New chatbot</button>
-              </div>
+            <div className="home-heading">
+              <h1>Your bots</h1>
+              <button
+                onClick={() => {
+                  location.hash = "new";
+                }}
+              >
+                <span aria-hidden="true">+</span> New bot
+              </button>
             </div>
-            {bots.length === 0 ? (
+            {!bots && !error && <p role="status">Loading bots…</p>}
+            {bots?.length === 0 && !drafts.length && (
               <section className="panel empty">
-                <h2>No chatbots yet</h2>
-                <p>
-                  Connect a website to start reviewing knowledge and live
-                  capabilities.
-                </p>
-              </section>
-            ) : (
-              <section className="bot-list" aria-label="Chatbots">
-                {bots.map((b) => (
-                  <button
-                    className="bot-row"
-                    key={b.id}
-                    onClick={() => navigate(b.id)}
-                  >
-                    <span className="bot-monogram" aria-hidden="true">
-                      {b.name[0]}
-                    </span>
-                    <strong>{b.name}</strong>
-                    <Status>{b.stage}</Status>
-                  </button>
-                ))}
+                <span className="bot-icon" aria-hidden="true">
+                  <i />
+                </span>
+                <h2>No bots yet</h2>
+                <p>Choose New bot to start with a link or file.</p>
               </section>
             )}
+            <section className="bot-list" aria-label="Your bots">
+              {drafts.map((draft) => (
+                <button
+                  key={draft.id}
+                  className="bot-row"
+                  onClick={() => {
+                    setEditing(draft);
+                    location.hash = "new";
+                  }}
+                >
+                  <span className="bot-icon" aria-hidden="true">
+                    <i />
+                  </span>
+                  <strong>{draft.name}</strong>
+                  <Status>Draft · this tab</Status>
+                  <span className="chevron" aria-hidden="true" />
+                </button>
+              ))}
+              {bots?.map((bot) => (
+                <button
+                  key={bot.id}
+                  className="bot-row"
+                  data-bot-id={bot.id}
+                  onClick={() => setSelected(bot.id)}
+                >
+                  <span className="bot-icon" aria-hidden="true">
+                    <i />
+                  </span>
+                  <strong>{bot.name}</strong>
+                  <Status>{bot.stage}</Status>
+                  <span className="chevron" aria-hidden="true" />
+                </button>
+              ))}
+            </section>
+            {selected && (
+              <BotDialog close={() => setSelected(undefined)}>
+                <BotView
+                  key={selected}
+                  id={selected}
+                  account={account}
+                  back={() => setSelected(undefined)}
+                  changed={() => void refresh()}
+                  expired={expired}
+                />
+              </BotDialog>
+            )}
           </>
-        ) : (
-          <BotView
-            key={view}
-            id={view}
-            account={account}
-            back={() => navigate("list")}
-            changed={() => void refresh()}
-            expired={expired}
-          />
         )}
       </main>
-    </>
+    </div>
   );
 }
