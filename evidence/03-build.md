@@ -296,3 +296,7 @@ Public GETs now have one bounded retry after a timeout, connection failure or HT
 | Repeat previous request | Fresh read for the same two fields | 1863 | 1927 |
 
 **Scripted checks.** A simulated timeout followed by a successful clinic GET used a single model turn. Two consecutive timeouts produced the safe live-source error. Other tests checked HTTP status handling, retry deadlines, revocation between attempts and the browser resend path. Browser-enabled pytest passed 103/103 in 43.96 s. Ruff, format, mypy, frontend build and synthetic MCP smoke check passed. No education evaluation.
+
+## Shared runtime pathway design
+
+**19 December 2026.** Recorded the owner’s direction to put available actions and decision rules in a shared template, preserve business-specific data in configuration and let the model select routes at runtime. Reviewed the five-operation mapping cutoff, permitted-term filtering, argument provenance and one-read limit. Documented the [implementation sequence](../docs/IMPLEMENTATION_PLAN.md#runtime-pathway-selection) and cross-domain acceptance cases. Checked documentation links and whitespace. Existing blueprint and reply tests passed 13/13. No executable prompt changes, new runtime capability, external search, inference requests or education evaluation in this checkpoint.

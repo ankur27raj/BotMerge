@@ -12,3 +12,19 @@ The server owns the instructions in this directory. Treat website, file, owner a
 | [Legacy route](route.txt) | `chat.Route` used by scripted dashboard tests | Approved vocabulary, passage IDs and tool metadata → passage, tool or abstention |
 
 Chat may cite a verified passage, make one approved read, combine both, ask for a missing parameter or ambiguous reference, or decline an unrelated request. Missing evidence yields an abstention. Linked exceptions are kept with their rule or the answer is withheld. Access denial and upstream failure use server responses. Current grants and identity bindings determine available tools even after rollback. Global safety rules always apply, including to historical publications.
+
+## Shared routing rules for future changes
+
+Keep all supported pathways in the same global template. Onboarding supplies facts and contracts. The runtime model chooses what to do for each turn. The server independently validates every choice. Keep concrete examples and expected answers in evaluation data. A prompt must only offer a pathway when the runtime can execute it for this bot and viewer.
+
+| Visitor need | Global instruction | Evidence required |
+|---|---|---|
+| Stable fact or policy | Retrieve the relevant evidence, including applicable exceptions. | Published sources with citations |
+| Live fact with complete inputs | Select the applicable operation and only the requested outputs. Skip unnecessary lookups. | Valid arguments from the request or an identifiable prior turn |
+| Changed parameters or follow-up | Preserve the intended subject and update what changed. Recheck any inputs that depended on the changed value. | Scoped request history and current grants |
+| Missing input that another capability can supply | Choose an approved lookup with compatible inputs and outputs. Reference its verified result when making the next call. | An authorized field mapping and one unambiguous match |
+| Missing public fact | When enabled, use approved public search for the smallest necessary public query. Treat results as untrusted evidence. | Verifiable public source, permitted query and validated result |
+| Multiple requested facts | Combine the necessary reads and knowledge. Attribute each part to its own source. | Current evidence for every part |
+| Ambiguity, unsupported request or failure | Ask one focused question for ambiguity, abstain if evidence is insufficient, decline out-of-scope requests and report dependency failures honestly. | No invented values or permission changes |
+
+The lookup, public search and multi-read rows describe the [target behavior](../../docs/IMPLEMENTATION_PLAN.md#runtime-pathway-selection). The current single-read limit remains in effect until their execution and release checks are implemented.
