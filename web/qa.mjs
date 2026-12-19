@@ -337,7 +337,21 @@ try {
     await host.context().close();
   }
   const { host, chat } = await widget();
+  if (process.env.BOTMERGE_TEST_BROWSER === "1") {
+    const question = "How many catalog products?";
+    await host.route("**/messages", (route) => route.fulfill({
+      status: 503,
+      json: { detail: "Test live source unavailable" },
+    }), { times: 1 });
+    const draft = chat.getByRole("textbox", { name: "Message" });
+    await draft.fill(question);
+    await chat.getByRole("button", { name: "Send" }).click();
+    await chat.getByText("Test live source unavailable").waitFor();
+    assert.equal(await draft.inputValue(), question);
+    assert.equal(await chat.getByText(question, { exact: true }).count(), 0);
+  }
   await ask(host, chat, "How many catalog products?", "live", /\b12\b/);
+  assert.equal(await chat.getByText("How many catalog products?", { exact: true }).count(), 1);
   observed("Embedded widget delivered approved live catalog count");
   if (!process.env.BOTMERGE_KEEP_PUBLISHED) {
     page.once("dialog", (d) => d.accept());

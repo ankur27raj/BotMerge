@@ -20,6 +20,7 @@ from .inference import PROMPTS
 from .knowledge import knowledge_selection
 from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
 from .replies import declare_selections, focus_fields, render_live, selection_key
+from .transport import LiveReadError
 
 _TERM = re.compile(
     r"(?<![\w.-])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|-?\d{1,5}(?:\.\d{1,6})?)(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*"
@@ -403,13 +404,14 @@ class Runtime:
             if ambiguous:
                 return {"completed": True}
             if tool.name in entries:
-                if tool_response.get("isError") or not tool_response.get("structuredContent"):
-                    if (tool_response.get("structuredContent") or {}).get(
-                        "code"
-                    ) == "access_denied":
+                data = tool_response.get("structuredContent") or {}
+                attempts = data.get("read_attempts", [])
+                if attempts:
+                    generator.usage[-1]["read_attempts"] = attempts
+                if tool_response.get("isError") or not data:
+                    if data.get("code") == "access_denied":
                         raise Denied("API authorization denied")
-                    raise Denied("Read unavailable")
-                data = tool_response["structuredContent"]
+                    raise LiveReadError()
                 grant = UUID(data["grant"])
                 if grant != entries[tool.name][0]:
                     raise Denied("Grant changed")

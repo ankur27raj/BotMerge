@@ -13,6 +13,7 @@ from .inference import Strict
 from .knowledge import index_passages, knowledge_selection
 from .policy import Denied
 from .replies import render_live, select_fields
+from .transport import LiveReadError
 
 
 class Route(Strict):
@@ -108,7 +109,9 @@ async def answer(workspace, scope, question, mcp_url, credentials, origins, view
                     )
                 reply = await session.call_tool(route.reference, {})
                 if reply.isError or not reply.structuredContent:
-                    raise Denied("Live source unavailable")
+                    if (reply.structuredContent or {}).get("code") == "access_denied":
+                        raise Denied("Access denied")
+                    raise LiveReadError()
                 grant = UUID(reply.structuredContent["grant"])
                 if expected != grant:
                     raise Denied("Grant changed")

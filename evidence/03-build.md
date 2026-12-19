@@ -279,3 +279,20 @@ All 18 measured reads returned all measurement keys requested by the approved qu
 After fixing the two selection failures, all six successful public reads had the expected focus and attribution across five distinct scenarios. Four timeouts and three upstream HTTP 503s prevented an uninterrupted run and final live repeat verification. No answer values were fabricated. The six successful widget turns took 2897, 2378, 2206, 1694, 5623 and 2282 ms, median 2330 ms. The API returned elevation 38 then 1597 without unit metadata. The temperature-only response included 14.7°C. The pair returned 20 km/h and 25% without temperature or location fields. There were 23 model attempts overall, 37,794 tokens reported across 22 calls. One model call per chat turn. No paid fallback.
 
 **Scripted verification.** The first full suite found a knowledge-only router dependency and a test that exceeded the six-turn viewer allowance. Avoided the registry lookup when no tools exist and separated independent conversations. Browser-enabled tests passed 89/89 in 37.38 s, including repeat, privacy, invalid field rejection before dispatch, focused array output, narrower grants and unit validation. Ruff check and format, mypy, TypeScript/Vite and the synthetic MCP demonstration passed. The restarted dashboard, account and list endpoints returned HTTP 200 without cookies. Education remains held out.
+
+## Live read recovery
+
+**19 December 2026.** Investigated a widget error on an existing local publication. The original chat receipt showed Gemini usage of 1,691 tokens and a failure after 6,337 ms classified as `Denied / upstream_read`. The old receipt labeled the whole turn a provider error and did not preserve a specific network status. Its exact underlying cause remains unknown. The same question worked before the change in a fresh Chrome session (5,827 ms, 1,685 tokens). No grant edits, new import or new publication.
+
+Public GETs now have one bounded retry after a timeout, connection failure or HTTP 502/503/504, with a shared five-second transport budget. Each attempt repeats destination checks and the grant, publication and viewer checks at dispatch. No new inference call. No retry for a Retry-After response, 429, authorization failure, malformed response or policy rejection. Protected credential flows retain their previous behavior. The widget identifies live-source failure separately, retains the draft and avoids duplicating a failed question. Receipts distinguish model failures from failed reads and record redacted public attempt outcomes.
+
+**Live Chrome replay.** Synthetic coordinates from the reported example, the same local publication and the billing-disabled Gemini project using `gemini-3.5-flash-lite`. All four answers rendered with API attribution. Each used one Gemini call and one successful MCP GET, 7,223 reported tokens in total. No automatic retry was needed during this replay.
+
+| Turn | Answer focus | Widget ms | Tokens |
+|---|---|---:|---:|
+| Original question at 28.61, 77.20 | 13.4°C, 81% relative humidity, apparent temperature 12.9°C | 2344 | 1700 |
+| Current temperature there | 13.4°C only | 2042 | 1747 |
+| Wind speed and humidity there | 4.1 km/h and 81% | 2109 | 1849 |
+| Repeat previous request | Fresh read for the same two fields | 1863 | 1927 |
+
+**Scripted checks.** A simulated timeout followed by a successful clinic GET used a single model turn. Two consecutive timeouts produced the safe live-source error. Other tests checked HTTP status handling, retry deadlines, revocation between attempts and the browser resend path. Browser-enabled pytest passed 103/103 in 43.96 s. Ruff, format, mypy, frontend build and synthetic MCP smoke check passed. No education evaluation.

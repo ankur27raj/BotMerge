@@ -16,6 +16,7 @@ from google.genai import types
 
 from .inference import PROMPTS, Gemini, generation_schema
 from .policy import Denied
+from .transport import LiveReadError
 
 
 def configure_agent_logging():
@@ -120,11 +121,13 @@ class AdkGeneration(Gemini):
                 value = None
             receipt["outcome"] = "response"
             return value
-        except Exception as exc:  # noqa: BLE001 -- provider and tool details stay private
+        except Exception as exc:
             receipt["error_type"] = type(exc).__name__
+            if isinstance(exc, LiveReadError):
+                receipt.update(outcome="read_failed", category="upstream_read")
+                raise
             if isinstance(exc, Denied):
                 receipt["category"] = {
-                    "Read unavailable": "upstream_read",
                     "API authorization denied": "upstream_denial",
                     "Argument was not supplied by the visitor": "argument_evidence",
                     "Unknown parameter": "unknown_parameter",

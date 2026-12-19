@@ -105,7 +105,9 @@ export function Chat({ botId }: { botId: string }) {
     } catch (err) {
       if (identity.current !== originalIdentity) return;
       setError(textError(err));
-      setQuestion(value);
+      // Return the unsent turn to the composer without duplicating it on retry.
+      setMessages((old) => old.slice(0, -1));
+      setQuestion((draft) => draft || value);
     } finally {
       waiting.current = false;
       setPending(false);

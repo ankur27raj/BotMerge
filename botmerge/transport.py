@@ -14,6 +14,11 @@ from urllib.parse import unquote, urlsplit
 
 class FetchDenied(ValueError):
     status: int | None = None
+    retry_after: bool = False
+
+
+class LiveReadError(Exception):
+    """A redacted failure from the approved read, distinct from model failures."""
 
 
 def check_path(path: str) -> None:
@@ -67,6 +72,7 @@ def fetch(
     admit: Callable[[Callable[[], None]], None] | None = None,
     max_bytes: int = 131072,
     bearer: Callable[[], str] | None = None,
+    deadline: float | None = None,
 ) -> bytes:
     """Resolve an optional scoped bearer only at the admitted GET handoff."""
     return _request(
@@ -76,6 +82,7 @@ def fetch(
         admit,
         max_bytes,
         lambda: ("GET", None, {"Authorization": "Bearer " + bearer()} if bearer else {}),
+        deadline=deadline,
     )
 
 
@@ -95,7 +102,7 @@ def exchange_token(origin, path, form, authorization, admit):
     )
 
 
-def _request(origin, path, media_type, admit, max_bytes, request):
+def _request(origin, path, media_type, admit, max_bytes, request, *, deadline=None):
     accepted = (media_type,) if isinstance(media_type, str) else media_type
     check_path(path)
     u = urlsplit(origin.url)
@@ -110,12 +117,21 @@ def _request(origin, path, media_type, admit, max_bytes, request):
     ):
         raise FetchDenied("Destination denied")
     family, kind, proto, _, sockaddr = addresses[0]
-    deadline = time.monotonic() + 5
+    if deadline is None:
+        deadline = time.monotonic() + 5
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError("Upstream deadline exceeded")
+        return min(2, seconds)
+
     with socket.socket(family, kind, proto) as raw:
-        raw.settimeout(2)
+        raw.settimeout(remaining())
         raw.connect(sockaddr)
         if str(raw.getpeername()[0]) != str(sockaddr[0]):
             raise FetchDenied("Unexpected peer")
+        raw.settimeout(remaining())
         conn = http.client.HTTPConnection(host, port, timeout=2)
         try:
             conn.sock = (
@@ -124,7 +140,11 @@ def _request(origin, path, media_type, admit, max_bytes, request):
                 else ssl.create_default_context().wrap_socket(raw, server_hostname=host)
             )
 
+            # HTTPConnection can detach its socket when the peer sends Connection: close.
+            connection = conn.sock
+
             def send() -> None:
+                connection.settimeout(remaining())
                 method, body, headers = request()
                 conn.request(
                     method,
@@ -142,17 +162,20 @@ def _request(origin, path, media_type, admit, max_bytes, request):
                 send()
             else:
                 admit(send)
+            connection.settimeout(remaining())
             with conn.getresponse() as reply:
                 if reply.status != 200 or reply.headers.get_content_type() not in accepted:
                     error = FetchDenied("Unexpected upstream status or content type")
                     error.status = reply.status
+                    error.retry_after = reply.getheader("Retry-After") is not None
                     raise error
                 if reply.getheader("Content-Encoding", "identity") != "identity":
                     raise FetchDenied("Encoded response denied")
                 body = bytearray()
                 while len(body) <= max_bytes:
-                    if time.monotonic() >= deadline:
-                        raise FetchDenied("Upstream deadline exceeded")
+                    if reply.isclosed():
+                        return bytes(body)
+                    connection.settimeout(remaining())
                     chunk = reply.read1(min(8192, max_bytes + 1 - len(body)))
                     if not chunk:
                         return bytes(body)

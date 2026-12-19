@@ -23,6 +23,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from .chat import answer
 from .contracts import MAX_PROJECTION
 from .policy import DelegatedRelease, Denied, Scope, ViewerAccess
+from .transport import LiveReadError
 from .workspace import Conflict, Missing, RateLimited, Workspace
 
 
@@ -676,6 +677,11 @@ def make_dashboard(
                     workspace.digest(token).hex(),
                 )
                 return PublishedAnswer(data, workspace, scope, revision, grant, token)
+        except LiveReadError:
+            raise HTTPException(
+                503,
+                "I couldn’t get a verified answer from the live data source. Please try again shortly.",
+            ) from None
         except RateLimited:
             raise HTTPException(
                 429, "Chat limit reached. Try again in one minute.", headers={"Retry-After": "60"}

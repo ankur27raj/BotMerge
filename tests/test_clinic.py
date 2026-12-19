@@ -33,9 +33,9 @@ def test_calendar_date_arguments():
         build_target(cfg, {"day": "2026-02-29"})
 
 
-@pytest.mark.parametrize("standalone", [False, True])
+@pytest.mark.parametrize(("standalone", "outage"), [(False, False), (True, False), (True, True)])
 def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
-    tmp_path, monkeypatch, standalone
+    tmp_path, monkeypatch, standalone, outage
 ):
     from botmerge import mcp_runtime
 
@@ -44,6 +44,8 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
 
     def observed_fetch(*args, **kwargs):
         reads.append(args[1])
+        if outage and len(reads) in {1, 3, 4}:
+            raise TimeoutError("private diagnostics")
         return fetch(*args, **kwargs)
 
     monkeypatch.setattr(mcp_runtime, "fetch", observed_fetch)
@@ -208,6 +210,25 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                 "citations": ["calendar_availability", "Administrative appointment desk", clinic],
             }
         ]
+        if outage:
+            assert len(reads) == 2 and reads[0] == reads[1]
+            failed = viewer.post(widget + "/messages", json={"question": "And 2026-12-15?"})
+            assert failed.status_code == 503 and "live data source" in failed.json()["detail"]
+            assert "private diagnostics" not in failed.text and "09:15" not in failed.text
+            assert len(reads) == 4 and reads[2] == reads[3]
+            with workspace.connect() as db:
+                receipts = [
+                    row["receipt"]
+                    for row in db.execute(
+                        "SELECT receipt FROM bm_inference WHERE receipt->>'stage'='chat' ORDER BY created_at"
+                    )
+                ]
+            assert len(receipts) == 2
+            assert receipts[0]["read_attempts"] == ["timeout", "received"]
+            assert receipts[1]["outcome"] == "read_failed"
+            assert receipts[1]["read_attempts"] == ["timeout", "timeout"]
+            assert "private diagnostics" not in str(receipts)
+            return
         if standalone:
             assert not packets[-1]["evidence"]
             focused = ask("Only the start times for 2026-12-14")

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from contextlib import asynccontextmanager
 
 from mcp import types
@@ -32,6 +33,31 @@ def approved_units(config, payload):
         if isinstance(value, str) and re.fullmatch(r"[A-Za-z°µμ%‰²³/·⁻¹-]{1,12}", value):
             units[key] = value
     return units
+
+
+def _public_read(origin, target, media_type, admit, attempts):
+    """One retry for a transient public read, within the original five-second budget."""
+    deadline = time.monotonic() + 5
+    for index in range(2):
+        try:
+            data = fetch(origin, target, media_type, admit=admit, deadline=deadline)
+        except (TimeoutError, ConnectionError, FetchDenied) as error:
+            if isinstance(error, FetchDenied):
+                attempts.append(
+                    f"http_{error.status}" if error.status and error.status != 200 else "rejected"
+                )
+                if error.status not in {502, 503, 504} or error.retry_after:
+                    raise
+            else:
+                attempts.append("timeout" if isinstance(error, TimeoutError) else "connection")
+            if index or deadline - time.monotonic() < 1:
+                raise
+            # The next fetch re-resolves the origin and re-enters grant/viewer admission.
+            time.sleep(0.2)
+        else:
+            attempts.append("received")
+            return data
+    raise AssertionError("Unreachable")
 
 
 def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], Origin]):
@@ -74,6 +100,7 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
         if request is None:
             raise Denied("Missing authenticated request")
         viewer = request.state.viewer_access
+        attempts: list[str] = []
 
         def execute():
             entry = registry.shared_tools(scope).get(name)
@@ -115,6 +142,10 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
                 token = registry.services.token(service, origin, admit)
 
             def read():
+                if not delegated and not service:
+                    return _public_read(
+                        origin, target, cfg.get("media_type", "application/json"), admit, attempts
+                    )
                 return fetch(
                     origin,
                     target,
@@ -145,6 +176,7 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             units = approved_units(cfg, payload)
             return {
                 "data": filtered,
+                **({"read_attempts": attempts} if attempts else {}),
                 **({"units": units} if units else {}),
                 "grant": str(grant),
                 **({"binding": binding} if delegated else {}),
@@ -160,7 +192,8 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
                     "code": "access_denied"
                     if isinstance(exc, Denied)
                     or (isinstance(exc, FetchDenied) and exc.status in (401, 403))
-                    else "unavailable"
+                    else "unavailable",
+                    **({"read_attempts": attempts} if attempts else {}),
                 },
                 content=[types.TextContent(type="text", text="Tool unavailable or unauthorized")],
             )
