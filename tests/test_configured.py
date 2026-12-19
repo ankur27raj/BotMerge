@@ -571,3 +571,24 @@ def test_selector_minimum_applies_to_reviewed_set_not_model_example():
     assert candidate.manifest["fixed_query"] == {"metrics": ["cost", "load"]}
     with pytest.raises(ValueError, match="bounds"):
         approved_config(candidate, ["metrics.load"], True)
+
+
+def test_unit_companions_are_bound_to_the_reviewed_numeric_field_only():
+    from botmerge.mcp_runtime import approved_units
+
+    raw = selection_spec()
+    op = raw["paths"]["/reference/{code}"]["get"]
+    properties = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
+    properties["metrics_units"] = {
+        "type": "object",
+        "properties": {key: {"type": "string"} for key in ["load", "cost", "internal_cost"]},
+    }
+    candidate = selected_proposal(raw, ["metrics.load"])
+    reviewed = approved_config(candidate, ["metrics.load"], True)
+    assert reviewed["unit_sources"] == {"metrics.load": "metrics_units.load"}
+    assert approved_units(reviewed, {"metrics_units": {"load": "kW", "cost": "USD"}}) == {
+        "metrics.load": "kW"
+    }
+    assert not approved_units(reviewed, {"metrics_units": {"load": ["kW"]}})
+    assert not approved_units(reviewed, {})
+    assert not approved_config(candidate, ["record.value"], True)["unit_sources"]

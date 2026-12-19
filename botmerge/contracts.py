@@ -198,6 +198,22 @@ def response_fields(spec, schema):
     return leaves
 
 
+def _unit_sources(leaves):
+    """Only pair numeric scalars with unambiguous, documented string companions."""
+    sources = {}
+    for field, schema in leaves.items():
+        if schema["type"] not in ("number", "integer") or "[]" in field:
+            continue
+        group, _, member = field.rpartition(".")
+        candidates = {field + "_unit", "units." + field}
+        if group:
+            candidates.add(group + "_units." + member)
+        matches = [k for k in candidates if leaves.get(k, {}).get("type") == "string"]
+        if len(matches) == 1:
+            sources[field] = matches[0]
+    return sources
+
+
 def _field_selector(spec, parameter, schema):
     """Support finite, explicitly enumerated form query arrays. Never expose these as tool inputs."""
     if (
@@ -435,7 +451,11 @@ def compile_read(
     if not mime:
         raise ValueError("Unsupported response media type")
     leaves = response_fields(spec, content[mime]["schema"])
+    # Companion metadata needs its own review. Never extend a provisioned field policy.
+    units = {} if service_auth or binding or public_reads is not None else _unit_sources(leaves)
     links = _bind_fields(leaves, arrays)
+    units = {k: v for k, v in units.items() if k in leaves and v not in links}
+
     if service_auth:
         leaves = {k: v for k, v in leaves.items() if k in service_auth["operations"][path]}
     if binding:
@@ -473,6 +493,7 @@ def compile_read(
         "input_schema": inputs,
         "parameters": params,
         "response_fields": leaves,
+        **({"unit_sources": units} if units else {}),
         **({"selectors": selectors, "field_selectors": links} if links else {}),
         "media_type": mime,
         "origin": origin.url,

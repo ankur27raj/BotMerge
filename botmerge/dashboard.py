@@ -397,6 +397,7 @@ def make_dashboard(
                         "reason": p["reason"],
                         "fields": m.get("proposed_fields", []),
                         "review": review,
+                        "unit_sources": m.get("unit_sources", {}),
                         "fixed_query": m.get("fixed_query", {}),
                         "description": m.get("operation_summary")
                         or m.get("description")

@@ -258,3 +258,24 @@ All 18 measured reads returned all measurement keys requested by the approved qu
 - Application model `gemini-3.5-flash-lite` returned 15/15 successful responses, 17,890 reported tokens including 12,378 for chat. No live retries, quota failures or paid fallback. Billing-disabled project only. Raw logs and local publications remain private.
 - The default loopback demo now opens the shared local workspace without a password. Anyone able to reach it can manage that tenant. Owner attestation, origin checks, tenant isolation, invitation validation and protected tool checks still apply. The manual dashboard, account and bot list each returned 200 without cookies after restart.
 - **Scripted checks.** An initial selector test assumed even a one-value contract would show both options in the model packet. Updated the test to check the bounded proposal and kept out-of-bounds rejection. Fixed a nullable-selector type check. Browser-enabled pytest passed 78/78 in 39.44 s. The synthetic MCP smoke test, Ruff check and format, mypy and TypeScript/Vite build passed. No education run or external deployment.
+
+## Focused live replies
+
+**19 December 2026.** Previous widget answers displayed the complete approved projection. ADK now selects the fields to display when choosing the read. The server checks the names, removes the presentation argument before MCP dispatch and formats verified values locally. Follow-ups can reuse selected names and arguments. Returned values never enter model context or request history. The approved upstream request is unchanged. New public imports can include explicitly reviewed unit paths. Old grants, protected policies and the release checks are unchanged.
+
+**Live evaluation.** Used Chrome and the billing-disabled Gemini project with `gemini-3.5-flash-lite`. Tested an existing publication and a fresh local dashboard import using only the [endpoint](https://api.open-meteo.com/v1/forecast) and [schema URL](https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml). No uploads, preset answers or supplied business description. The browser exercised approval and local publication. The gateway observer checked outbound arguments, returned measurements, units and attribution. Raw telemetry stayed private.
+
+| Attempt | Gemini calls | Reported tokens | Outcome |
+|---|---:|---:|---|
+| Initial existing publication | 6 | 11,401 | Six GETs succeeded. Four focused replies passed, including repeat. Overview listed six measurements and the coordinate-only change lost the previous field selection. |
+| Fresh profile | 1 | unavailable | Gemini HTTP 503. Saved draft resumed. |
+| Onboarding retry | 2 | 1,884 | Profile and mapping passed. Browser test stopped before approval because two field lists matched. Scoped the test to the response list and resumed the same draft. |
+| New publication | 2 | 3,496 | Three-measurement overview passed. Elevation timed out upstream. |
+| Replay | 2 | 3,496 | Same overview passed. Second upstream timeout. |
+| Focused sequence | 5 | 8,912 | Elevation alone and changed coordinates passed. Three upstream GETs returned 503. |
+| Temperature and pair | 3 | 5,311 | Temperature alone and wind speed with humidity passed. Repeat timed out. |
+| Repeat recheck | 2 | 3,294 | First GET timed out. The follow-up requested clarification because there was no completed read in the new session. |
+
+After fixing the two selection failures, all six successful public reads had the expected focus and attribution across five distinct scenarios. Four timeouts and three upstream HTTP 503s prevented an uninterrupted run and final live repeat verification. No answer values were fabricated. The six successful widget turns took 2897, 2378, 2206, 1694, 5623 and 2282 ms, median 2330 ms. The API returned elevation 38 then 1597 without unit metadata. The temperature-only response included 14.7°C. The pair returned 20 km/h and 25% without temperature or location fields. There were 23 model attempts overall, 37,794 tokens reported across 22 calls. One model call per chat turn. No paid fallback.
+
+**Scripted verification.** The first full suite found a knowledge-only router dependency and a test that exceeded the six-turn viewer allowance. Avoided the registry lookup when no tools exist and separated independent conversations. Browser-enabled tests passed 89/89 in 37.38 s, including repeat, privacy, invalid field rejection before dispatch, focused array output, narrower grants and unit validation. Ruff check and format, mypy, TypeScript/Vite and the synthetic MCP demonstration passed. The restarted dashboard, account and list endpoints returned HTTP 200 without cookies. Education remains held out.

@@ -12,11 +12,13 @@ from .discovery import words
 from .inference import Strict
 from .knowledge import index_passages, knowledge_selection
 from .policy import Denied
+from .replies import render_live, select_fields
 
 
 class Route(Strict):
     kind: Literal["passage", "tool", "abstain"]
     reference: str
+    answer_fields: list[str] | None = None
 
 
 def choose(workspace, scope, page, tools, question):
@@ -30,6 +32,7 @@ def choose(workspace, scope, page, tools, question):
     keywords = sorted(w for w in query if w in index or w in tool_terms)
     if not keywords:
         return Route(kind="abstain", reference="")
+    entries = workspace.registry.shared_tools(scope) if tools else {}
     with workspace.inference(scope) as generator:
         route = generator.generate(
             "route",
@@ -39,7 +42,15 @@ def choose(workspace, scope, page, tools, question):
                 **(
                     {"passage_ids": selected} if selected != list(range(len(page.passages))) else {}
                 ),
-                "tools": [{"name": t.name, "description": t.description} for t in tools],
+                "tools": [
+                    {
+                        "name": t.name,
+                        "description": t.description,
+                        "fields": entries[t.name][1]["fields"],
+                    }
+                    for t in tools
+                    if t.name in entries
+                ],
             },
             Route,
         )
@@ -83,14 +94,30 @@ async def answer(workspace, scope, question, mcp_url, credentials, origins, view
             tools = (await session.list_tools()).tools
             route = await asyncio.to_thread(choose, workspace, scope, page, tools, question)
             if route.kind == "tool" and route.reference in {t.name for t in tools}:
+                expected, cfg = workspace.registry.shared_tools(scope)[route.reference]
+                fields = select_fields(cfg, route.answer_fields)
+                if not fields:
+                    return (
+                        {
+                            "kind": "clarify",
+                            "answer": "Which detail would you like me to look up?",
+                            "citations": [],
+                        },
+                        publication["revision"],
+                        None,
+                    )
                 reply = await session.call_tool(route.reference, {})
                 if reply.isError or not reply.structuredContent:
                     raise Denied("Live source unavailable")
                 grant = UUID(reply.structuredContent["grant"])
-                values = reply.structuredContent["data"]
+                if expected != grant:
+                    raise Denied("Grant changed")
                 result = {
-                    "answer": " · ".join(
-                        f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in values.items()
+                    "answer": render_live(
+                        cfg,
+                        fields,
+                        reply.structuredContent["data"],
+                        reply.structuredContent.get("units"),
                     ),
                     "citations": [route.reference],
                     "kind": "live",

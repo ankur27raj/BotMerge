@@ -182,6 +182,12 @@ function ProposalCard({
           ))}
         </p>
       )}
+      {fields.some(f => p.unit_sources?.[f]) && (
+        <p className="field-list">
+          <strong>Unit labels included with these measurements</strong>{" "}
+          {fields.map(f => p.unit_sources?.[f] && <code key={f}>{p.unit_sources[f]}</code>)}
+        </p>
+      )}
       {canApprove && options && options.fields.length > 1 && (
         <details className="field-review">
           <summary>Adjust fields ({fields.length} of {options.fields.length} selected)</summary>
@@ -234,7 +240,7 @@ function ProposalCard({
             onChange={(e) => setAttest(e.target.checked)}
           />
           I have business authority for this API origin. I confirm this
-          read-only operation and every selected response field can be exposed to
+          read-only operation, selected fields and listed unit labels can be exposed to
           {p.delegated ? " the authenticated record owner." : " the public."}
         </label>
       )}

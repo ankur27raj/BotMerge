@@ -35,12 +35,13 @@ CASES = [
 def matches_request(name, index, value):
     if name == "offices":
         return ("Chicago", "Topeka")[index].casefold() in value.casefold()
-    expected = [(52.52, 13.41), (39.74, -104.99)][index]
-    for label, coordinate in zip(("Latitude", "Longitude"), expected, strict=True):
-        match = re.search(rf"\b{label}: (-?\d+(?:\.\d+)?)", value, flags=re.IGNORECASE)
-        if not match or abs(float(match[1]) - coordinate) > 0.3:
-            return False
-    return True
+    # Score the requested result. Input coordinates no longer belong in the reply.
+    match = re.search(r"\belevation is (-?\d+(?:\.\d+)?)", value, flags=re.IGNORECASE)
+    return bool(
+        match
+        and float(match[1]) == (38, 1597)[index]
+        and not re.search(r"\b(latitude|longitude)\b", value, re.IGNORECASE)
+    )
 
 
 def evaluate(client, base, paths, resume, only=None):

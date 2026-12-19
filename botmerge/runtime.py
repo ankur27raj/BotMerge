@@ -19,6 +19,7 @@ from .discovery import words
 from .inference import PROMPTS
 from .knowledge import knowledge_selection
 from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
+from .replies import declare_selections, focus_fields, render_live, selection_key
 
 _TERM = re.compile(
     r"(?<![\w.-])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|-?\d{1,5}(?:\.\d{1,6})?)(?![\w-]|\.\d)|[A-Za-z][A-Za-z0-9_-]*"
@@ -28,7 +29,7 @@ _TERM = re.compile(
 # Common grammatical and referential words preserve intent while unknown visitor
 # text stays private. This vocabulary never selects tools or authorizes arguments.
 _SYNTAX = frozenset(
-    "a an the i me my you it that this those these them they and or but not also "  # noqa: SIM905
+    "a an the i me my you it there here all that this those these them they and or but not also "  # noqa: SIM905
     "same another other instead with without change keep switch back again repeat "
     "previous earlier last latest first second latter former one ones both either neither "
     "next now then only except for from to as at in of on what about how which when "
@@ -112,7 +113,7 @@ def validate_turn_arguments(name, arguments, supplied, keywords, history, terms=
     named = [turn for turn in reads if set(keywords).intersection(turn.get("terms", []))]
     if named and all(matches(turn) for turn in named):
         return True
-    singular = {"it", "again", "same"}
+    singular = {"it", "again", "same", "there"}
     return bool(set(terms) & singular and history[-1] is reads[-1] and matches(reads[-1]))
 
 
@@ -244,6 +245,7 @@ class Runtime:
         def prepare(callback_context, llm_request):
             # ADK session state contains only completed request descriptors. Keep earlier
             # knowledge text, provider prose, credentials and tool results out of context.
+            declare_selections(llm_request, entries)
             history.extend(callback_context.state.get(state_key, [])[-3:])
             for turn in reversed(history):
                 passage = turn.get("passage")
@@ -344,6 +346,7 @@ class Runtime:
             return {"completed": True}
 
         ambiguous = False
+        answer_fields: list[str] = []
 
         def before(tool, args, tool_context):
             nonlocal ambiguous
@@ -362,6 +365,29 @@ class Runtime:
             if category in used or len(used) >= 2:
                 raise Denied("Turn limit reached")
             used.add(category)
+            if category == "live":
+                config = entries[tool.name][1]
+                # This presentation argument has no authority over MCP or upstream requests.
+                requested = args.pop(selection_key(config), None)
+                previous = history[-1].get("read") if history else None
+                answer_fields.extend(
+                    focus_fields(
+                        config,
+                        requested,
+                        previous=previous if previous and previous["name"] == tool.name else None,
+                        arguments=args,
+                        matched=matched,
+                        withheld=withheld,
+                        terms=terms,
+                    )
+                )
+                if not answer_fields:
+                    ambiguous = True
+                    result.update(
+                        kind="clarify", answer="Which detail would you like me to look up?"
+                    )
+                    tool_context.actions.skip_summarization = True
+                    return {"completed": True}
             if category == "live" and not validate_turn_arguments(
                 tool.name, args, supplied, keywords, history, terms
             ):
@@ -389,7 +415,11 @@ class Runtime:
                     raise Denied("Grant changed")
                 if entries[tool.name][1].get("delegated"):
                     grant = DelegatedRelease(grant, data["binding"])
-                record["read"] = {"name": tool.name, "arguments": dict(args)}
+                record["read"] = {
+                    "name": tool.name,
+                    "arguments": dict(args),
+                    "fields": answer_fields,
+                }
                 sources = [tool.name]
                 cfg = entries[tool.name][1]
                 if cfg.get("attribution"):
@@ -397,9 +427,7 @@ class Runtime:
                         " · ".join(filter(None, [cfg["attribution"], cfg.get("license")]))
                     )
                     sources.append(cfg["origin"])
-                text = " · ".join(
-                    f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in data["data"].items()
-                )
+                text = render_live(cfg, answer_fields, data["data"], data.get("units"))
                 parts.append({"kind": "live", "text": text, "citations": sources})
             return {"completed": True}
 

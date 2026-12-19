@@ -29,6 +29,7 @@ export interface Proposal {
     links: Record<string, { parameter: string; value: string }>;
     limits: Record<string, [number, number]>;
   } | null;
+  unit_sources?: Record<string, string>;
   fixed_query?: Record<string, string[]>;
   inputs?: { name: string; location: string; required: boolean }[];
   auth?: string[];

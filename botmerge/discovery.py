@@ -286,6 +286,8 @@ def approved_config(
     if not fields or not set(fields) <= proposed & available.keys():
         raise ValueError("Explicit field selection is required")
     config = {**manifest, "fields": sorted(set(fields))}
+    if "unit_sources" in manifest:
+        config["unit_sources"] = {k: v for k, v in manifest["unit_sources"].items() if k in fields}
     if "selectors" in manifest:
         config["fixed_query"] = selector_query(manifest, fields)
     return config

@@ -92,12 +92,21 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                 # Deliberately guess a real prior value. The application must clarify before dispatch.
                 parts = [
                     types.Part.from_function_call(
-                        name="calendar_availability", args={"day": "2026-12-14"}
+                        name="calendar_availability",
+                        args={"day": "2026-12-14", "answer_fields": ["slots[].start"]},
                     )
                 ]
             elif day:
+                requested = ["slots[].start", "slots[].status"]
+                if "only" in terms:
+                    requested = ["slots[].start"]
+                if "all" in terms:
+                    requested = ["slots[].internal_note"]
                 parts = [
-                    types.Part.from_function_call(name="calendar_availability", args={"day": day})
+                    types.Part.from_function_call(
+                        name="calendar_availability",
+                        args={"day": day, "answer_fields": requested},
+                    )
                 ]
             elif "who" in terms or ("slots" in terms and "tentative" not in terms):
                 parts = [types.Part.from_function_call(name="clarify", args={"parameter": "day"})]
@@ -201,7 +210,22 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
         ]
         if standalone:
             assert not packets[-1]["evidence"]
+            focused = ask("Only the start times for 2026-12-14")
+            assert focused["kind"] == "live" and "09:15" in focused["answer"]
+            assert "tentative" not in str(focused) and "confirmed" not in str(focused)
+            assert "answer_fields" not in reads[-1]
+            assert packets[-1]["request_history"][-1]["read"]["fields"] == [
+                "slots[].start",
+                "slots[].status",
+            ]
+            assert "09:15" not in str(packets[-1]["request_history"])
             before_decline = len(reads)
+            invalid = ask("Show all slots for 2026-12-14")
+            assert invalid["kind"] == "clarify" and not invalid["citations"]
+            assert len(reads) == before_decline
+            # Exercise the separate clarification sequence as a fresh viewer.
+            token = post(widget + "/sessions", {})["token"]
+            viewer.headers["Authorization"] = "Bearer " + token
             declined = ask("Why is the sky blue?")
             assert declined["kind"] == "abstain" and "read-only" in declined["answer"]
             assert not declined["citations"] and len(reads) == before_decline

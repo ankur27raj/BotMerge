@@ -273,7 +273,8 @@ def default_projection(manifest: dict, operation: dict) -> list[str]:
         name = links[field]["parameter"] if field in links else ""
         groups.setdefault(name, []).append(field)
 
-    base = groups.pop("", [])
+    unit_labels = set(manifest.get("unit_sources", {}).values())
+    base = [f for f in groups.pop("", []) if f not in unit_labels]
     if not groups:
         return base[:MAX_PROJECTION]
 

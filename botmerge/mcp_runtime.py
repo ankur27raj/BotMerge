@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
 
 from mcp import types
@@ -15,6 +16,22 @@ from starlette.routing import Route
 from .contracts import build_target, project
 from .policy import Denied, Registry, Scope, TurnAccess
 from .transport import FetchDenied, Origin, fetch
+
+
+def approved_units(config, payload):
+    """Read only reviewed unit paths on public GETs. Ignore absent or malformed labels."""
+    units: dict[str, str] = {}
+    if config.get("delegated") or config.get("service"):
+        return units
+    for key, path in config.get("unit_sources", {}).items():
+        if key not in config["fields"]:
+            continue
+        value = payload
+        for segment in path.split("."):
+            value = value.get(segment) if isinstance(value, dict) else None
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z°µμ%‰²³/·⁻¹-]{1,12}", value):
+            units[key] = value
+    return units
 
 
 def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], Origin]):
@@ -125,8 +142,10 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
                 filtered
             ):
                 raise Denied("Credential-bearing response")
+            units = approved_units(cfg, payload)
             return {
                 "data": filtered,
+                **({"units": units} if units else {}),
                 "grant": str(grant),
                 **({"binding": binding} if delegated else {}),
             }
