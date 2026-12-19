@@ -377,8 +377,13 @@ def selected_proposal(raw, fields, optional=()):
     class Planner:
         def generate(self, stage, payload, schema):
             (packet,) = payload["operations"]
+            assert packet["fixed_projection"]
             assert packet["field_selectors"] == {
-                "metrics": {"metrics.load": "load", "metrics.cost": "cost"}
+                "metrics": {
+                    f: f.split(".")[1]
+                    for f in packet["response_fields"]
+                    if f.startswith("metrics.")
+                }
             }
             assert "metrics" not in packet["optional_inputs"]
             assert "metrics.unknown" not in packet["response_fields"]
@@ -490,3 +495,79 @@ def test_wide_series_do_not_hide_sibling_selector_group():
         },
     )
     assert "metrics.load" in result and len(result) == 801
+
+
+def test_fresh_imports_keep_scalar_fields_across_different_mapping_examples():
+    from botmerge.contracts import reviewed_projection
+
+    first = selection_spec()
+    second = selection_spec()
+    op = second["paths"]["/reference/{code}"]["get"]
+    properties = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
+    properties["metrics"]["properties"] = dict(
+        reversed(properties["metrics"]["properties"].items())
+    )
+    op["parameters"][-1]["schema"]["items"]["enum"].reverse()
+
+    a = selected_proposal(first, ["record.value"])
+    b = selected_proposal(second, ["metrics.cost"])
+    expected = ["record.value", "metrics.cost", "metrics.load"]
+    for candidate in (a, b):
+        draft = candidate.manifest
+        assert draft["proposed_fields"] == expected
+        assert draft["fixed_query"] == {"metrics": ["cost", "load"]}
+        reduced = reviewed_projection(draft, ["metrics.load"])
+        assert reduced["fixed_query"] == {"metrics": ["load"]}
+        assert "metrics.cost" not in reduced["description"]
+        for unapproved in (
+            [],
+            ["metrics.unknown"],
+            ["metrics.load"] * 2,
+            ["metrics.internal_cost"],
+        ):
+            with pytest.raises(ValueError):
+                reviewed_projection(draft, unapproved)
+
+
+def test_wide_contract_keeps_context_and_offers_bounded_owner_overrides():
+    from botmerge.contracts import MAX_PROJECTION, reviewed_projection
+    from botmerge.inference import default_projection
+
+    raw = selection_spec(maximum=30)
+    path = "/reference/{code}"
+    item = raw["paths"][path]
+    op = item["get"]
+    props = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
+    props["period"] = {"type": "integer"}
+    names = [f"reading_{i}" for i in range(40)] + ["volume"]
+    op["summary"] = "Read volume"
+    op["parameters"][-1]["schema"]["items"]["enum"] = names
+    props["metrics"]["properties"] = {name: {"type": "number"} for name in names}
+    origin = Origin(raw["servers"][0]["url"])
+    manifest = compile_read(raw, origin, path, item, op, "source")
+    fields = default_projection(manifest, op)
+    assert {"metrics.volume", "period", "record.value"} <= set(fields)
+    assert len(fields) <= MAX_PROJECTION
+    outside = next(f for f in manifest["field_selectors"] if f not in fields)
+    draft = {**manifest, "operation_summary": op["summary"], "proposed_fields": fields}
+    edited = reviewed_projection(draft, [outside])
+    assert edited["fixed_query"] == {"metrics": [outside.split(".")[1]]}
+    with pytest.raises(ValueError, match="bounds"):
+        reviewed_projection(draft, [*fields, outside])
+    policy = {path: {"metrics.volume"}}
+    limited = compile_read(raw, origin, path, item, op, "source", public_reads=policy)
+    assert (
+        list(limited["response_fields"]) == list(limited["field_selectors"]) == ["metrics.volume"]
+    )
+    assert default_projection(limited, op) == ["metrics.volume"]
+    with pytest.raises(ValueError):
+        reviewed_projection({**draft, **limited}, [outside])
+
+
+def test_selector_minimum_applies_to_reviewed_set_not_model_example():
+    raw = selection_spec()
+    raw["paths"]["/reference/{code}"]["get"]["parameters"][-1]["schema"]["minItems"] = 2
+    candidate = selected_proposal(raw, ["metrics.load"])
+    assert candidate.manifest["fixed_query"] == {"metrics": ["cost", "load"]}
+    with pytest.raises(ValueError, match="bounds"):
+        approved_config(candidate, ["metrics.load"], True)

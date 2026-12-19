@@ -200,9 +200,13 @@ def main():
     with httpx.Client(
         base_url=base, headers={"origin": base}, trust_env=False, timeout=45
     ) as client:
-        password = os.environ["BOTMERGE_OWNER_PASSWORD"]
-        if not client.post("/v1/login", json={"password": password}).is_success:
-            raise RuntimeError("Sign in failed")
+        account = client.get("/v1/me")
+        if account.status_code == 401:
+            password = os.environ["BOTMERGE_OWNER_PASSWORD"]
+            if not client.post("/v1/login", json={"password": password}).is_success:
+                raise RuntimeError("Sign in failed")
+        else:
+            account.raise_for_status()
         evaluate(client, base, [args.forecast, args.offices], args.resume, args.case)
 
 

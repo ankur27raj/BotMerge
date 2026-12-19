@@ -84,13 +84,42 @@ function ProposalCard({
 }) {
   const [attest, setAttest] = useState(false);
   const [clarification, setClarification] = useState("");
-  useEffect(() => setAttest(false), [p.id, p.decision]);
+  const [edits, setEdits] = useState<string[]>();
+  const [filter, setFilter] = useState("");
+  const fields = edits ?? p.fields;
+  const options = p.review;
+  const groups = new Map<string, string[]>();
+  if (options) {
+    for (const field of fields) {
+      const link = options.links[field];
+      if (!link?.parameter) continue;
+      const values = groups.get(link.parameter) ?? [];
+      values.push(link.value);
+      groups.set(link.parameter, values);
+    }
+  }
+  const query = options ? Object.fromEntries(groups) : (p.fixed_query ?? {});
+  let warning = "";
+  if (options) {
+    if (!fields.length || fields.length > options.maximum)
+      warning = `Select between 1 and ${options.maximum} fields.`;
+    for (const [name, values] of groups) {
+      const [min, max] = options.limits[name];
+      if (values.length < min || values.length > max)
+        warning = `Select ${min} to ${max} values for ${name}, or clear that group.`;
+    }
+  }
+  function changeFields(next: string[] | undefined) {
+    setAttest(false);
+    setEdits(next);
+  }
   const decide = (decision: "approved" | "rejected") =>
     mutate("/decisions", {
       id: p.id,
       revision,
       decision,
       attest: decision === "approved" && attest,
+      ...(decision === "approved" && edits ? { fields } : {}),
       ...(decision === "rejected" &&
       p.status === "clarify" &&
       clarification.trim()
@@ -126,12 +155,12 @@ function ProposalCard({
           </ul>
         </div>
       )}
-      {p.fixed_query && Object.keys(p.fixed_query).length > 0 && (
+      {Object.keys(query).length > 0 && (
         <div className="operation-inputs">
           <strong>Fixed query parameters</strong>
           <ul>
-            {Object.entries(p.fixed_query).map(([name, values]) => (
-              <li key={name}><code>{name}</code> · {values.join(", ")}</li>
+            {Object.entries(query).map(([name, values]) => (
+              <li key={name}><code>{name}</code> · {[...values].sort().join(", ")}</li>
             ))}
           </ul>
           <p className="help">The gateway adds these values to request the approved fields.</p>
@@ -148,11 +177,34 @@ function ProposalCard({
       {p.fields?.length > 0 && (
         <p className="field-list">
           <strong>Response fields</strong>{" "}
-          {p.fields.map((f) => (
+          {fields.map((f) => (
             <code key={f}>{f}</code>
           ))}
         </p>
       )}
+      {canApprove && options && options.fields.length > 1 && (
+        <details className="field-review">
+          <summary>Adjust fields ({fields.length} of {options.fields.length} selected)</summary>
+          <label>
+            Filter response fields
+            <input type="search" value={filter} onChange={e => setFilter(e.target.value)} />
+          </label>
+          <div className="field-options">
+            {options.fields.filter(f => f.toLowerCase().includes(filter.trim().toLowerCase())).map(f => (
+              <label className="check" key={f}>
+                <input
+                  type="checkbox"
+                  checked={fields.includes(f)}
+                  onChange={e => changeFields(e.target.checked ? [...fields, f] : fields.filter(k => k !== f))}
+                />
+                <code>{f}</code>
+              </label>
+            ))}
+          </div>
+          <button className="secondary" onClick={() => changeFields(undefined)}>Restore defaults</button>
+        </details>
+      )}
+      <Alert message={warning} />
       {typeof p.evidence === "string" && p.evidence && (
         <p className="help">{p.evidence}</p>
       )}
@@ -177,11 +229,12 @@ function ProposalCard({
         <label className="check">
           <input
             type="checkbox"
+            disabled={!!warning}
             checked={attest}
             onChange={(e) => setAttest(e.target.checked)}
           />
           I have business authority for this API origin. I confirm this
-          read-only operation and every listed response field can be exposed to
+          read-only operation and every selected response field can be exposed to
           {p.delegated ? " the authenticated record owner." : " the public."}
         </label>
       )}
@@ -205,7 +258,7 @@ function ProposalCard({
         <div className="actions">
           {canApprove && (
             <button
-              disabled={!attest || busy}
+              disabled={!attest || busy || !!warning}
               onClick={() => void decide("approved")}
             >
               Approve
@@ -438,7 +491,7 @@ function BotView({
               <h2>Capability review</h2>
               {bot.proposals.map((p) => (
                 <ProposalCard
-                  key={p.id}
+                  key={p.id + "/" + bot.revision}
                   p={p}
                   revision={bot.revision}
                   mutate={mutate}
@@ -707,7 +760,7 @@ export function Dashboard() {
           <a href="#list" aria-label="BotMerge home">
             <Brand />
           </a>
-          <button
+          {!account.open_dashboard && <button
             className="signout"
             onClick={async () => {
               try {
@@ -720,7 +773,7 @@ export function Dashboard() {
             }}
           >
             Sign out
-          </button>
+          </button>}
         </div>
       </header>
       <main className="shell content">

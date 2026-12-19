@@ -69,7 +69,15 @@ def local_postgres(root: Path):
 
 
 @contextmanager
-def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=True, clinic=False):
+def platform(
+    root: Path,
+    port: int,
+    *,
+    generator=AdkGeneration,
+    start_worker=True,
+    clinic=False,
+    open_dashboard=False,
+):
     configure_agent_logging()
     assets = ROOT / "web" / "dist"
     if not (assets / "index.html").is_file():
@@ -117,7 +125,15 @@ def platform(root: Path, port: int, *, generator=AdkGeneration, start_worker=Tru
         origins: dict = {}
         mcp = stack.enter_context(endpoint(app_for(registry, tokens, origins)))
         app = make_dashboard(
-            workspace, base, owner_name, mcp, tokens, origins, assets, start_worker=start_worker
+            workspace,
+            base,
+            owner_name,
+            mcp,
+            tokens,
+            origins,
+            assets,
+            start_worker=start_worker,
+            open_dashboard=open_dashboard,
         )
         yield app, workspace
 
@@ -129,12 +145,17 @@ def main():
     parser.add_argument(
         "--clinic", action="store_true", help="Also start the administrative clinic fixture"
     )
+    parser.add_argument(
+        "--require-password", action="store_true", help="Require local owner sign-in"
+    )
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535 - (3 if args.clinic else 2):
         parser.error("Choose an unprivileged port with the following fixture ports available")
-    with platform(args.data.resolve(), args.port, clinic=args.clinic) as (app, _):
+    with platform(
+        args.data.resolve(), args.port, clinic=args.clinic, open_dashboard=not args.require_password
+    ) as (app, _):
         print(f"Dashboard: http://127.0.0.1:{args.port}/", flush=True)
-        if (args.data / "owner-password").exists():
+        if args.require_password and (args.data / "owner-password").exists():
             print(
                 f"Local sign-in password file: {args.data.resolve() / 'owner-password'}", flush=True
             )

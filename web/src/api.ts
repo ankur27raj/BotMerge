@@ -5,6 +5,7 @@ export interface Site {
 }
 export interface Account {
   owner: string;
+  open_dashboard?: boolean;
   sites: Site[];
 }
 export interface Summary {
@@ -22,6 +23,12 @@ export interface Proposal {
   status: string;
   reason: string;
   fields: string[];
+  review?: {
+    fields: string[];
+    maximum: number;
+    links: Record<string, { parameter: string; value: string }>;
+    limits: Record<string, [number, number]>;
+  } | null;
   fixed_query?: Record<string, string[]>;
   inputs?: { name: string; location: string; required: boolean }[];
   auth?: string[];

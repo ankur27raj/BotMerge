@@ -10,7 +10,7 @@ from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .contracts import deref, selector_query
+from .contracts import MAX_PROJECTION, deref, selector_query
 from .discovery import Page, Proposal, words
 from .settings import gemini_key
 
@@ -251,6 +251,51 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
     return normalized
 
 
+def default_projection(manifest: dict, operation: dict) -> list[str]:
+    """Rank the entire eligible contract before building the bounded model packet."""
+    fields = manifest["response_fields"]
+    links = manifest.get("field_selectors", {})
+    selectors = manifest.get("selectors", {})
+    inputs = manifest["parameters"]
+    intent = words(" ".join(str(operation.get(k) or "") for k in ("summary", "description")))
+
+    def rank(field):
+        return (
+            field not in inputs,
+            "[]" in field,
+            -len(words(field) & intent),
+            field.count("."),
+            field,
+        )
+
+    groups: dict[str, list[str]] = {}
+    for field in sorted(fields, key=rank):
+        name = links[field]["parameter"] if field in links else ""
+        groups.setdefault(name, []).append(field)
+
+    base = groups.pop("", [])
+    if not groups:
+        return base[:MAX_PROJECTION]
+
+    def priority(name):
+        return (not (words(name) & intent), rank(groups[name][0]), name)
+
+    # Reserve space for primary results even when there are many metadata
+    # fields. Keep context that also appears as an input ahead of other leaves.
+    reserved = min(sum(f in inputs for f in base), MAX_PROJECTION // 3)
+    selected: list[str] = []
+    for name in sorted(groups, key=priority):
+        options = groups[name]
+        if selected and "[]" in options[0] and not (words(name) & intent):
+            continue
+        rule = selectors[name]
+        count = min(len(options), rule["maximum"], MAX_PROJECTION - reserved - len(selected))
+        if count >= rule["minimum"]:
+            selected.extend(options[:count])
+    context = [f for f in base if "[]" not in f or not selected or words(f) & intent]
+    return context[: MAX_PROJECTION - len(selected)] + selected
+
+
 def map_candidates(
     generator: Generator, profile: Profile, proposals: list[Proposal], spec: dict
 ) -> list[Proposal]:
@@ -286,27 +331,20 @@ def map_candidates(
         allowed = {k: p for k, p in allowed.items() if k in keep}
     if not allowed:
         return proposals
-    intent = words(" ".join(j.task + " " + j.quote for j in profile.journeys))
 
     def packet(path, proposal):
         manifest = proposal.manifest or {}
-        fields = manifest.get("response_fields") or manifest.get("schema", {}).get("properties", {})
         links = manifest.get("field_selectors", {})
-        # Prefer relevant fields, then direct single-value answers over large series.
-        ranked = sorted(
-            fields,
-            key=lambda key: (
-                -len(words(key.replace("_", " ")) & intent),
-                "[]" in key,
-                key.count("."),
-                len(key) if key not in links else 0,
-                key,
-            ),
-        )
         item = deref(spec, spec["paths"][path])
         op = item["get"]
+        planned = "response_fields" in manifest
+        ranked = (
+            default_projection(manifest, op)
+            if planned
+            else sorted(manifest.get("schema", {}).get("properties", {}))[:MAX_PROJECTION]
+        )
         dependencies: dict[str, dict[str, str]] = {}
-        for field in ranked[:24]:
+        for field in ranked:
             if field in links:
                 link = links[field]
                 dependencies.setdefault(link["parameter"], {})[field] = link["value"]
@@ -323,7 +361,8 @@ def map_candidates(
             "description": str(op.get("description") or "")[:560],
             "required_inputs": [k for k, v in params.items() if v["required"]],
             "optional_inputs": [k for k, v in params.items() if not v["required"]][:32],
-            "response_fields": ranked[:24],
+            "response_fields": ranked,
+            "fixed_projection": planned,
             **(
                 {"field_selectors": dependencies, "selector_descriptions": notes}
                 if dependencies
@@ -363,21 +402,28 @@ def map_candidates(
                 or not m.fields
                 or not set(m.fields) <= set(presented[p.path]["response_fields"])
             ):
-                raise ValueError("Unsupported field or evidence reference")
+                raise ValueError(
+                    "Unsupported field, selection outside bounds or invalid evidence reference"
+                )
             manifest = {
                 **p.manifest,
-                "proposed_fields": list(dict.fromkeys(m.fields)),
+                "proposed_fields": (
+                    presented[p.path]["response_fields"]
+                    if presented[p.path]["fixed_projection"]
+                    else list(dict.fromkeys(m.fields))
+                ),
                 "journey": m.journey,
             }
             if manifest.get("selectors"):
-                manifest["fixed_query"] = selector_query(manifest, m.fields)
+                manifest["fixed_query"] = selector_query(manifest, manifest["proposed_fields"])
             use_when = m.use_when.strip().rstrip(".") or profile.journeys[m.journey].task
             avoid_when = m.avoid_when.strip().rstrip(".") or "Unrelated requests or state changes"
             manifest["usage"] = {"use_when": use_when, "avoid_when": avoid_when}
             manifest["description"] = (
                 f"{manifest['description'][:500]} | Use for: {use_when}. Avoid: {avoid_when}."
             )
-            if manifest.get("fixed_query"):
+            if "response_fields" in manifest:
+                manifest["operation_summary"] = p.manifest["description"][:500]
                 manifest["description"] += (
                     " Returns " + ", ".join(manifest["proposed_fields"]) + "."
                 )

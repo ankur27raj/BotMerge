@@ -911,3 +911,61 @@ def test_uploaded_website_contract_remains_versioned_and_reusable(setup):
     assert w.get(scope)["stage"] == "queued"
     assert w.work_one()
     assert revision() == 2
+
+
+def test_passwordless_dashboard_is_local_and_tenant_scoped(setup, tmp_path):
+    w, _, actor, tenant, _ = setup
+    (tmp_path / "assets").mkdir()
+    base = "http://127.0.0.1:8790"
+    with pytest.raises(ValueError, match="loopback"):
+        make_dashboard(w, "https://example.com", actor, "", {}, {}, tmp_path, open_dashboard=True)
+    app = make_dashboard(
+        w, base, actor, "", {}, {}, tmp_path, start_worker=False, open_dashboard=True
+    )
+    site = next(iter(w.sites))
+    scope = w.create(tenant, "Test", "", [], actor, endpoint=site + "/catalog/count")
+    for _ in range(3):
+        assert w.work_one()
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=base
+        ) as client:
+            me = (await client.get("/v1/me")).json()
+            assert me["open_dashboard"] and me["tenant"] == str(tenant)
+            assert not client.cookies
+            assert (await client.post("/v1/bots", json={})).status_code == 403
+            client.headers["Origin"] = base
+            assert (await client.post("/v1/logout", json={})).status_code == 404
+            url = "/v1/bots/" + str(scope.bot)
+            draft = (await client.get(url)).json()
+            (op,) = draft["proposals"]
+            assert op["review"]["fields"] == ["products"]
+            decision = {
+                "revision": draft["revision"],
+                "id": op["id"],
+                "decision": "approved",
+                "attest": True,
+                "fields": ["products"],
+            }
+            for invalid in ({"fields": ["internal_note"]}, {"attest": False}, {"fields": []}):
+                assert (
+                    await client.post(url + "/decisions", json={**decision, **invalid})
+                ).status_code == 422
+            reviewed = (await client.post(url + "/decisions", json=decision)).json()
+            assert reviewed["proposals"][0]["decision"] == "approved"
+            assert not w.registry.active(scope)
+            assert (
+                await client.post(url + "/publish", json={"revision": reviewed["revision"]})
+            ).is_success
+            viewer = "/v1/widget/" + str(scope.bot) + "/sessions"
+            assert (await client.post(viewer, json={"invite": "invalid"})).status_code == 403
+            session = (await client.post(viewer, json={})).json()
+            assert w.viewer(scope.bot, session["token"]) == scope
+            with pytest.raises(Denied):
+                w.admit_viewer(scope.bot, None, "", preview_tenant=uuid4())
+        transport = httpx.ASGITransport(app=app, client=("192.0.2.10", 9999))
+        async with httpx.AsyncClient(transport=transport, base_url=base) as client:
+            assert (await client.get("/v1/me")).status_code == 403
+
+    asyncio.run(check())

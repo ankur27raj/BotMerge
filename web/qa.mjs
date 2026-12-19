@@ -11,10 +11,6 @@ assert.equal(
   "Browser acceptance supports a local demo only",
 );
 const password = process.env.BOTMERGE_OWNER_PASSWORD;
-assert.ok(
-  password,
-  "Supply the local owner password in the process environment",
-);
 const chrome =
   process.env.BOTMERGE_CHROME_PATH ||
   [
@@ -183,10 +179,16 @@ async function publishBasic() {
 }
 try {
   await page.goto(base.href);
-  await page.getByLabel("Owner password").fill(password);
-  await clickAndConfirm("Sign in", "/v1/login");
+  const account = await context.request.get(new URL("/v1/me", base).href);
+  if (account.status() === 401) {
+    assert.ok(password, "Password required for this protected dashboard");
+    await page.getByLabel("Owner password").fill(password);
+    await clickAndConfirm("Sign in", "/v1/login");
+  } else {
+    assert.equal((await account.json()).open_dashboard, true);
+  }
   await page.getByRole("heading", { name: "Your bots" }).waitFor();
-  observed("Signed in through owner UI");
+  observed("Opened the owner dashboard");
 
   if (process.env.BOTMERGE_TEST_BROWSER === "1") {
     await page.getByRole("button", { name: "New bot" }).click();

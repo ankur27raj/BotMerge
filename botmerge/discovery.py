@@ -98,6 +98,7 @@ def discover(
     registered_origin: Origin | None = None,
     delegated: dict | None = None,
     service: dict | None = None,
+    public_reads: dict[str, set[str]] | None = None,
 ) -> list[Proposal]:
     """Deterministic baseline. A proposal is evidence for owner review only."""
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", source):
@@ -159,6 +160,7 @@ def discover(
                         source,
                         delegated=delegated,
                         service=service,
+                        public_reads=public_reads,
                     )
                 except (KeyError, TypeError, ValueError, StopIteration):
                     result.append(excluded("Unsupported request or response contract"))

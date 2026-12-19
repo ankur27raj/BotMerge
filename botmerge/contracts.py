@@ -22,6 +22,9 @@ PRIVATE = re.compile(
     r"password|secret|credential|api.?key|access.?token|authorization|internal|private|redirect|callback|webhook|^url$|^host$",
     re.IGNORECASE,
 )
+MAX_PROJECTION = 24
+MAX_SCALAR_SELECTION = 16
+MAX_SERIES_SELECTION = 8
 VERBS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 
 
@@ -233,7 +236,7 @@ def _field_selector(spec, parameter, schema):
         "values": choices,
         "explode": parameter.get("explode", True),
         "minimum": max(1, schema.get("minItems", 1)),
-        "maximum": min(8, schema.get("maxItems", 8)),
+        "maximum": min(MAX_SCALAR_SELECTION, schema.get("maxItems", MAX_SCALAR_SELECTION)),
     }
 
 
@@ -307,7 +310,30 @@ def selector_query(manifest, fields):
     return result
 
 
-def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None, service=None):
+def reviewed_projection(manifest: dict, fields: list[str]) -> dict:
+    """Rebuild an explicitly edited draft from the filtered contract only."""
+    if (
+        "operation_summary" not in manifest
+        or not 1 <= len(fields) <= MAX_PROJECTION
+        or len(set(fields)) != len(fields)
+        or not set(fields) <= manifest["response_fields"].keys()
+    ):
+        raise ValueError("Invalid response field selection")
+    if set(fields) == set(manifest["proposed_fields"]):
+        return manifest
+    result = {**manifest, "proposed_fields": sorted(fields)}
+    if "selectors" in result:
+        result["fixed_query"] = selector_query(result, fields)
+    # A different group may invalidate both generated usage phrases.
+    title = manifest["operation_summary"]
+    result["usage"] = {"use_when": title, "avoid_when": "Requests outside the approved fields"}
+    result["description"] = title + " Returns " + ", ".join(result["proposed_fields"]) + "."
+    return result
+
+
+def compile_read(
+    spec, origin: Origin, path, item, op, source, *, delegated=None, service=None, public_reads=None
+):
     hosts = op.get("servers", item.get("servers", spec.get("servers", [])))
     if hosts and not any(h.get("url", "").rstrip("/") == origin.url.rstrip("/") for h in hosts):
         raise ValueError("No declared server matches the authorized origin")
@@ -409,12 +435,21 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
     if not mime:
         raise ValueError("Unsupported response media type")
     leaves = response_fields(spec, content[mime]["schema"])
+    links = _bind_fields(leaves, arrays)
     if service_auth:
         leaves = {k: v for k, v in leaves.items() if k in service_auth["operations"][path]}
     if binding:
         leaves = {k: v for k, v in leaves.items() if k in binding["fields"]}
-    links = _bind_fields(leaves, arrays)
+    if public_reads is not None:
+        permitted = public_reads.get(path, set())
+        leaves = {k: v for k, v in leaves.items() if k in permitted}
+    links = {k: v for k, v in links.items() if k in leaves}
     selectors = {link["parameter"]: arrays[link["parameter"]] for link in links.values()}
+    for field, link in links.items():
+        if "[]" in field:
+            selector = selectors[link["parameter"]]
+            if selector is not None:
+                selector["maximum"] = min(selector["maximum"], MAX_SERIES_SELECTION)
     if not leaves:
         raise ValueError("No supported response fields")
     opid = op.get("operationId") or "read_" + hashlib.sha256(path.encode()).hexdigest()[:12]

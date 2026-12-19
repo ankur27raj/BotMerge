@@ -24,7 +24,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .blueprint import compile_prompt
-from .contracts import VERBS, inventory, parse_spec
+from .contracts import VERBS, inventory, parse_spec, reviewed_projection
 from .discovery import Page, Proposal, approved_config, discover
 from .inference import Generator, Profile, map_candidates, understand
 from .intake import InputGap, analyze, contract_summary, validate_input
@@ -605,6 +605,7 @@ class Workspace:
                     semantic_review=True,
                     registered_origin=source.origin if source.spec else None,
                     delegated=source.delegated,
+                    public_reads=source.public_reads,
                     service=self.registry.services.policy(scope.tenant, row["website"], name)
                     if source.spec and not inline
                     else None,
@@ -680,6 +681,7 @@ class Workspace:
         *,
         candidate: str = "",
         decision: str = "",
+        fields: list[str] | None = None,
         attest: bool = False,
         source: str = "",
         clarification: str = "",
@@ -731,6 +733,13 @@ class Workspace:
                     raise ValueError("Only an attested public read can be approved")
                 if clarification and (p["status"] != "clarify" or len(clarification) > 500):
                     raise ValueError("Invalid clarification")
+                if fields is not None:
+                    if decision != "approved" or p["decision"] == "approved":
+                        raise ValueError("Field changes require a new approval")
+                    policy = self._source(scope, row, p["source"]).public_reads
+                    if policy is not None and not set(fields) <= policy.get(p["path"], set()):
+                        raise ValueError("Selection outside the registered policy")
+                    p["manifest"] = reviewed_projection(p["manifest"], fields)
                 p.pop("authorized_grant", None)
                 p["decision"] = decision
                 if clarification.strip():
@@ -934,7 +943,9 @@ class Workspace:
         signature = hmac.digest(self.invite_key, payload.encode(), "sha256").hex()
         return f"{token}.{signature}"
 
-    def admit_viewer(self, bot: UUID, invite: str | None, owner_token: str):
+    def admit_viewer(
+        self, bot: UUID, invite: str | None, owner_token: str, *, preview_tenant: UUID | None = None
+    ):
         with self.connect() as db:
             row = db.execute(
                 "SELECT tenant,website,published_revision FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL FOR SHARE",
@@ -958,8 +969,10 @@ class Workspace:
                 if not signature.isascii() or not hmac.compare_digest(expected, signature):
                     raise Denied("Invalid invitation")
             else:
-                user = self.owner(owner_token)
-                if not user or user["tenant"] != scope.tenant:
+                if preview_tenant is None:
+                    user = self.owner(owner_token)
+                    preview_tenant = user["tenant"] if user else None
+                if preview_tenant != scope.tenant:
                     raise Denied("An invitation or owner preview is required")
                 invite = secrets.token_urlsafe()
             session = secrets.token_urlsafe(32)

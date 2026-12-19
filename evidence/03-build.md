@@ -240,3 +240,21 @@ All 18 measured reads returned all measurement keys requested by the approved qu
 | Unrelated request | 1110 | 1043 | 1308 | Declined |
 
 **Separate regression suite.** Browser-enabled pytest passed 74/74 in 36.21 seconds. Synthetic coverage includes repeated and comma-separated keys, narrower approval, invalid or ambiguous links, unsupported serialization, wide schemas, model and caller override attempts, missing response fields and stale clarifications. Ruff check, format, mypy and the TypeScript/Vite build passed. No education evaluation.
+
+## Repeatable public URL imports
+
+**19 December 2026.** The earlier fresh-import failure remains recorded under [Public API field selection](#public-api-field-selection). The mapper ranked fields using a generated journey, truncated the list to 24 and used sampled model choices as the proposed output. This could omit elevation. For new compiled reads the field inventory is now filtered by the contract and access policy, then ranked by stable operation text and structure. Gemini still reviews relevance and supplies examples. Selector values come from the complete reviewed selection. Explicit edits are validated again on the server. Existing grants remain unchanged.
+
+**Live test.** Three independent local databases, Chrome browser contexts and new bots. Only the [public endpoint](https://api.open-meteo.com/v1/forecast) and [published OpenAPI URL](https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml) were entered. No uploads, supplied profile, website or preset mapping. Chrome exercised the dashboard review, approval and local publication controls, then opened a preview session. In runs 2 and 3 it also removed one measurement in the editor and restored defaults before approval. A private observer checked real requests and replies at the MCP gateway. No response data was substituted.
+
+| Fresh import | Profile / mapping ms | Profile / mapping tokens | Three widget turns ms | Three chat token counts | Total tokens |
+|---|---|---|---|---|---:|
+| 1 | 2021 / 1277 | 562 / 1231 | 1805 / 1742 / 1680 | 1305 / 1393 / 1472 | 5963 |
+| 2 | 2336 / 1232 | 642 / 1218 | 1530 / 2283 / 2145 | 1277 / 1365 / 1444 | 5946 |
+| 3 | 1896 / 1170 | 641 / 1218 | 2289 / 1495 / 2314 | 1289 / 1377 / 1456 | 5981 |
+
+- All three proposals had the same ordered 22 fields and fixed query, covering all seven ungrouped scalars and all 15 documented current measurements. The final editor showed 423 supported fields, including 401 series fields outside the default. Gemini cited different examples and suggested different optional visitor inputs. Neither affected the selected fields. This is a single API and contract version.
+- All nine live replies had provider attribution, the requested measurements and the upstream elevation. Each run sent the pairs (28.61, 77.20), (52.52, 13.41) and (39.74, −104.99) in order for weather, elevation and a changed-coordinate follow-up. Observed elevations were 221, 38 and 1597. Each gateway GET requested the same 15 measurements. Replies still show the full approved projection. Median widget latency was 1805 ms, range 1495–2314 ms.
+- Application model `gemini-3.5-flash-lite` returned 15/15 successful responses, 17,890 reported tokens including 12,378 for chat. No live retries, quota failures or paid fallback. Billing-disabled project only. Raw logs and local publications remain private.
+- The default loopback demo now opens the shared local workspace without a password. Anyone able to reach it can manage that tenant. Owner attestation, origin checks, tenant isolation, invitation validation and protected tool checks still apply. The manual dashboard, account and bot list each returned 200 without cookies after restart.
+- **Scripted checks.** An initial selector test assumed even a one-value contract would show both options in the model packet. Updated the test to check the bounded proposal and kept out-of-bounds rejection. Fixed a nullable-selector type check. Browser-enabled pytest passed 78/78 in 39.44 s. The synthetic MCP smoke test, Ruff check and format, mypy and TypeScript/Vite build passed. No education run or external deployment.

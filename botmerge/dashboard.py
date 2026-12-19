@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers, MutableHeaders
 
 from .chat import answer
+from .contracts import MAX_PROJECTION
 from .policy import DelegatedRelease, Denied, Scope, ViewerAccess
 from .workspace import Conflict, Missing, RateLimited, Workspace
 
@@ -83,6 +84,7 @@ class Capability(Revision):
 
 class Decision(Capability):
     decision: Literal["approved", "rejected"]
+    fields: list[str] | None = Field(default=None, min_length=1, max_length=MAX_PROJECTION)
     attest: bool
     clarification: str = Field(default="", max_length=500)
 
@@ -229,7 +231,19 @@ def make_dashboard(
     assets: Path,
     *,
     start_worker=True,
+    open_dashboard=False,
 ):
+    local_owner = None
+    if open_dashboard:
+        if urlsplit(base).hostname != "127.0.0.1":
+            raise ValueError("Shared dashboard requires a loopback origin")
+        with workspace.connect() as db:
+            local_owner = db.execute(
+                "SELECT tenant, name FROM bm_owner WHERE name=%s", (owner_name,)
+            ).fetchone()
+        if not local_owner:
+            raise ValueError("Local workspace owner is missing")
+
     cookie = "bm_owner_session"
     login_failures: deque[float] = deque()
 
@@ -277,6 +291,10 @@ def make_dashboard(
         return JSONResponse({"detail": "Invalid request or review decision"}, status_code=422)
 
     def owner(request: Request):
+        if local_owner:
+            if not request.client or request.client.host != "127.0.0.1":
+                raise Denied()
+            return local_owner
         identity = workspace.owner(request.cookies.get(cookie, ""))
         if not identity:
             raise HTTPException(401, "Sign in to continue")
@@ -286,6 +304,8 @@ def make_dashboard(
 
     @app.post("/v1/login")
     async def login(body: Login):
+        if local_owner:
+            raise HTTPException(404)
         now = monotonic()
         while login_failures and login_failures[0] < now - 60:
             login_failures.popleft()
@@ -309,6 +329,8 @@ def make_dashboard(
 
     @app.post("/v1/logout")
     def logout(request: Request, user=require_owner):
+        if local_owner:
+            raise HTTPException(404)
         workspace.logout(request.cookies[cookie])
         response = JSONResponse({"ok": True})
         response.delete_cookie(cookie, path="/v1")
@@ -318,6 +340,7 @@ def make_dashboard(
     def me(user=require_owner):
         return {
             "owner": user["name"],
+            "open_dashboard": open_dashboard,
             "tenant": str(user["tenant"]),
             "sites": [
                 {
@@ -346,6 +369,21 @@ def make_dashboard(
                 evidence = ""
                 if m.get("journey") is not None:
                     evidence = r["profile"]["journeys"][m["journey"]]["quote"]
+                review = None
+                if (
+                    r["stage"] == "review"
+                    and "operation_summary" in m
+                    and p["decision"] != "approved"
+                ):
+                    review = {
+                        "fields": sorted(m["response_fields"]),
+                        "links": m.get("field_selectors", {}),
+                        "limits": {
+                            name: [rule["minimum"], rule["maximum"]]
+                            for name, rule in m.get("selectors", {}).items()
+                        },
+                        "maximum": MAX_PROJECTION,
+                    }
                 proposals.append(
                     {
                         "id": p["id"],
@@ -358,8 +396,10 @@ def make_dashboard(
                         "active": m.get("name") in active,
                         "reason": p["reason"],
                         "fields": m.get("proposed_fields", []),
+                        "review": review,
                         "fixed_query": m.get("fixed_query", {}),
-                        "description": m.get("description")
+                        "description": m.get("operation_summary")
+                        or m.get("description")
                         or p.get("inventory", {}).get("description", ""),
                         "delegated": bool(m.get("delegated")),
                         "inputs": p.get("inventory", {}).get("inputs", []),
@@ -446,6 +486,7 @@ def make_dashboard(
             "decision",
             candidate=body.id,
             decision=body.decision,
+            fields=body.fields,
             attest=body.attest,
             clarification=body.clarification,
         )
@@ -522,7 +563,12 @@ def make_dashboard(
 
     @app.post("/v1/widget/{bot}/sessions")
     def admission(bot: UUID, body: Admission, request: Request):
-        return {"token": workspace.admit_viewer(bot, body.invite, request.cookies.get(cookie, ""))}
+        preview = owner(request)["tenant"] if local_owner and not body.invite else None
+        return {
+            "token": workspace.admit_viewer(
+                bot, body.invite, request.cookies.get(cookie, ""), preview_tenant=preview
+            )
+        }
 
     def current_viewer(bot, request):
         auth = request.headers.get("authorization", "")

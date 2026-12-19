@@ -10,7 +10,7 @@ npm --prefix web run build
   BOTMERGE_GEMINI_MODEL=gemini-3.5-flash-lite .venv/bin/python -m demo.workspace --clinic --data .botmerge/manual-acceptance
 ```
 
-Open the [owner dashboard](http://127.0.0.1:8790/). Use the password at `.botmerge/manual-acceptance/owner-password`, or the initial owner password you supplied when provisioning that directory. The clinic and dashboard use local ports 8790–8793.
+Open the [owner dashboard](http://127.0.0.1:8790/). It opens directly to **Your bots**. Everyone who can reach this loopback dashboard can manage the same workspace. Keep it local. Start with `--require-password` to restore sign-in. The clinic and dashboard use local ports 8790–8793.
 
 ## Try the two-page dashboard
 
@@ -103,6 +103,6 @@ To repeat the seven browser checks automatically, run `.venv/bin/python -m demo.
 ## Check a public API without uploads
 
 1. On [New bot](http://127.0.0.1:8790/#new) set **API endpoint** to `https://api.open-meteo.com/v1/forecast` and **API documentation URL** to `https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml`. Leave everything else empty and choose **Create bot**.
-2. On Home, open the bot. Review the proposed GET, origin, required latitude and longitude and selected response fields. Check that each selected measurement appears under **Fixed query parameters** for the matching group. The selected fields can vary between imports.
+2. On Home, open the bot. Review the proposed GET, origin, required latitude and longitude and selected response fields. Check that each selected measurement appears under **Fixed query parameters** for the matching group. Repeat with a fresh bot and the same links. For the tested contract, both reviews should show the same 22 scalar fields including elevation and 15 measurements under the fixed `current` parameter. **Adjust fields** also lists the available series. Filtering the list leaves your selection intact. Changing a checkbox clears attestation and updates the query. Use **Restore defaults** before comparing fresh imports.
 3. If the proposal is appropriate for your authorized local test, approve and publish the local revision. Open **Preview chat**. Ask “What is the weather at latitude 28.61 and longitude 77.20?” Expect approved measurements with a live source. Ask “What about latitude 39.74 and longitude -104.99?” and then “Repeat the previous request.” Expect fresh reads for the new coordinates.
-4. Ask about elevation only if the reviewed output includes that field. A response containing other weather data alone does not answer an elevation question. Asking for weather using only a city should produce a request for coordinates. An unrelated request should be declined.
+4. Ask “What is the elevation at latitude 52.52 and longitude 13.41?” Check for a live value labeled elevation. Older published bots keep their existing approved fields until a fresh review and publication. A response containing other weather data alone does not answer an elevation question. Asking for weather using only a city should produce a request for coordinates. An unrelated request should be declined.
