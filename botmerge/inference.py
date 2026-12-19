@@ -10,7 +10,7 @@ from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .contracts import deref
+from .contracts import deref, selector_query
 from .discovery import Page, Proposal, words
 from .settings import gemini_key
 
@@ -97,6 +97,8 @@ def generation_schema(stage, schema, payload):
     elif stage == "mapping":
         # Avoid expanding the decoder to the global operation ceiling.
         wire["properties"]["operations"]["maxItems"] = len(payload["operations"])
+        if any(op.get("field_selectors") for op in payload["operations"]):
+            wire["$defs"]["Mapping"]["properties"]["fields"]["maxItems"] = 8
     return wire
 
 
@@ -289,17 +291,31 @@ def map_candidates(
     def packet(path, proposal):
         manifest = proposal.manifest or {}
         fields = manifest.get("response_fields") or manifest.get("schema", {}).get("properties", {})
-        # Select by domain relevance first, then preserve simple top-level identifiers.
+        links = manifest.get("field_selectors", {})
+        # Prefer relevant fields, then direct single-value answers over large series.
         ranked = sorted(
             fields,
             key=lambda key: (
                 -len(words(key.replace("_", " ")) & intent),
+                "[]" in key,
                 key.count("."),
-                len(key),
+                len(key) if key not in links else 0,
                 key,
             ),
         )
-        op = deref(spec, spec["paths"][path])["get"]
+        item = deref(spec, spec["paths"][path])
+        op = item["get"]
+        dependencies: dict[str, dict[str, str]] = {}
+        for field in ranked[:24]:
+            if field in links:
+                link = links[field]
+                dependencies.setdefault(link["parameter"], {})[field] = link["value"]
+        notes = {}
+        if dependencies:
+            for entry in [*item.get("parameters", []), *op.get("parameters", [])]:
+                param = deref(spec, entry)
+                if param["in"] == "query" and param["name"] in dependencies:
+                    notes[param["name"]] = str(param.get("description", ""))[:140]
         params = manifest.get("parameters", {})
         return {
             "path": path,
@@ -308,10 +324,16 @@ def map_candidates(
             "required_inputs": [k for k, v in params.items() if v["required"]],
             "optional_inputs": [k for k, v in params.items() if not v["required"]][:32],
             "response_fields": ranked[:24],
+            **(
+                {"field_selectors": dependencies, "selector_descriptions": notes}
+                if dependencies
+                else {}
+            ),
             "needs_owner_evidence": proposal.status == "clarify",
         }
 
     packets = [packet(path, p) for path, p in allowed.items()]
+    presented = {packet["path"]: packet for packet in packets}
     selection = generator.generate(
         "mapping",
         {
@@ -339,23 +361,35 @@ def map_candidates(
                 not p.manifest
                 or not 0 <= m.journey < len(profile.journeys)
                 or not m.fields
-                or not set(m.fields)
-                <= (p.manifest.get("response_fields") or p.manifest["schema"]["properties"]).keys()
+                or not set(m.fields) <= set(presented[p.path]["response_fields"])
             ):
                 raise ValueError("Unsupported field or evidence reference")
-            manifest = {**p.manifest, "proposed_fields": m.fields, "journey": m.journey}
-            use_when = m.use_when.strip() or profile.journeys[m.journey].task
-            avoid_when = m.avoid_when.strip() or "Unrelated requests or state changes"
+            manifest = {
+                **p.manifest,
+                "proposed_fields": list(dict.fromkeys(m.fields)),
+                "journey": m.journey,
+            }
+            if manifest.get("selectors"):
+                manifest["fixed_query"] = selector_query(manifest, m.fields)
+            use_when = m.use_when.strip().rstrip(".") or profile.journeys[m.journey].task
+            avoid_when = m.avoid_when.strip().rstrip(".") or "Unrelated requests or state changes"
             manifest["usage"] = {"use_when": use_when, "avoid_when": avoid_when}
             manifest["description"] = (
                 f"{manifest['description'][:500]} | Use for: {use_when}. Avoid: {avoid_when}."
             )
+            if manifest.get("fixed_query"):
+                manifest["description"] += (
+                    " Returns " + ", ".join(manifest["proposed_fields"]) + "."
+                )
             if "parameters" in manifest:
                 params = manifest["parameters"]
-                if not set(m.optional_inputs) <= params.keys():
+                # The contract always retains required inputs even when a proposal
+                # redundantly lists them as optional. Never expand the argument set.
+                extras = set(m.optional_inputs) - set(presented[p.path]["required_inputs"])
+                if not extras <= set(presented[p.path]["optional_inputs"]):
                     raise ValueError("Unknown optional input")
                 manifest["parameters"] = {
-                    k: v for k, v in params.items() if v["required"] or k in m.optional_inputs
+                    k: v for k, v in params.items() if v["required"] or k in extras
                 }
                 manifest["input_schema"] = {
                     **manifest["input_schema"],

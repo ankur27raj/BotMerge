@@ -213,3 +213,30 @@ A separate temporary clinic workspace persisted the website, endpoint origin, or
 | Document | 1114 | 1085 | 1004 |
 
 The local manual dashboard restarted with the existing data directory. Its root returned HTTP 200. Endpoint-only discovery checks a single same-origin OpenAPI document under robots rules. Missing contracts require owner input. HTML and plain-text documentation provide knowledge only. Arbitrary external services were not exercised in this checkpoint.
+
+## Public API field selection
+
+The earlier importer discarded query arrays while retaining dependent response fields. The URL-only mapping originally proposed 24 fields, including measurements that a coordinate-only request would omit. Wide depth-first traversal could also consume its inspection budget in a single group. The revised compiler inspects siblings breadth-first, links supported enumerated form query arrays to matching fields, supplies the links during mapping and shows fixed request parameters in owner review. The gateway derives values from the approved fields at dispatch and rejects caller overrides or mismatches. Response validation remains strict. Model suggestions that repeat required parameters in the optional list cannot change their required status.
+
+**Live method.** Chrome used the local two-page dashboard in private test workspaces, with only [the hosted OpenAPI definition](https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml) and the public forecast endpoint listed in the [walkthrough](../docs/MANUAL_ACCEPTANCE.md#check-a-public-api-without-uploads). No uploads, owner description, supplementary site or manual field edits. A browser driver checked the displayed proposal and clicked the ordinary local approval and publication controls. The preview widget used Gemini 3.5 Flash Lite on the billing-disabled project. A passive observation around the real MCP fetch compared the generated query values with keys in the returned JSON. No substitute responses or public deployment. The initial interrupted execution lost its temporary workspace and receipts. Counts below cover recovered, measured runs only. Provider billing and Codex reasoning settings were unobserved.
+
+| Run | Gemini calls | Reported tokens | Actual MCP GETs | Outcome |
+|---|---:|---:|---:|---|
+| Diagnostic workspace | 9 | 10,632 | 3 | Two failed mappings. The first lacked a diagnostic, the second redundantly proposed required inputs as optional. After normalization and a bounded generation schema, mapping passed. Fixed a browser context error before the widget test. Three reads passed, missing location prompted for latitude, unrelated question repeated that prompt. |
+| Fresh import A | 8 | 9,795 | 4 | Approved four measurements plus coordinates, timezone and elevation. Correct reads including elevation. Unrelated request repeated an earlier clarification. |
+| Fresh import B | 8 | 9,835 | 4 | Approved eight measurements without elevation. All selectors worked, but weather data alone did not answer the elevation question. Changed coordinates, repeat, missing input and unrelated request behaved correctly. |
+| Replay A | 6 | 7,646 | 3 | The model asked for clarification on an immediate repeat and on the unrelated question. |
+| Final replay A | 6 | 7,974 | 4 | 6/6 expected outcomes after refining the generic immediate-reference instruction and guarding both forms of stale clarification. |
+
+All 18 measured reads returned all measurement keys requested by the approved query. The 37 measured generation calls accounted for 45,882 reported tokens across these runs. No additional tool calls on the city-only or unrelated turns. A live response includes the entire approved projection. Selection can vary across imports, so verify that a desired property appears during approval. Existing grants stay unchanged until a new reviewed revision is published.
+
+| Final replay case | Browser ms | Inference ms | Tokens | Observed |
+|---|---:|---:|---:|---|
+| First coordinates | 1769 | 1700 | 1202 | Live result and provider attribution |
+| Elevation | 1959 | 1902 | 1290 | Live result including requested property |
+| Changed pair | 1659 | 1592 | 1369 | Correct new arguments |
+| Repeat previous request | 1692 | 1625 | 1427 | Fresh GET with the preceding pair |
+| City alone | 1121 | 1052 | 1378 | Requested latitude |
+| Unrelated request | 1110 | 1043 | 1308 | Declined |
+
+**Separate regression suite.** Browser-enabled pytest passed 74/74 in 36.21 seconds. Synthetic coverage includes repeated and comma-separated keys, narrower approval, invalid or ambiguous links, unsupported serialization, wide schemas, model and caller override attempts, missing response fields and stale clarifications. Ruff check, format, mypy and the TypeScript/Vite build passed. No education evaluation.

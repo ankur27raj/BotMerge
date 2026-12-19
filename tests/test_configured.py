@@ -339,3 +339,154 @@ def test_inherited_arguments_require_one_successful_request_on_the_same_operatio
     ]:
         with pytest.raises(Denied):
             validate_turn_arguments(name, args, current, [], prior)
+
+
+def selection_spec(*, explode=False, maximum=3):
+    raw = spec("https://synthetic.invalid")
+    op = raw["paths"]["/reference/{code}"]["get"]
+    op["parameters"].append(
+        {
+            "in": "query",
+            "name": "metrics",
+            "explode": explode,
+            "description": "Select numeric readings.",
+            "schema": {
+                "type": "array",
+                "maxItems": maximum,
+                "items": {
+                    "type": "string",
+                    "enum": ["load", "cost", "internal_cost", "missing", "bad&key"],
+                },
+            },
+        }
+    )
+    properties = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
+    properties["metrics"] = {
+        "type": "object",
+        "properties": {
+            name: {"type": "integer"} for name in ("load", "cost", "internal_cost", "unknown")
+        },
+    }
+    properties["metrics_labels"] = {"type": "object", "properties": {"cost": {"type": "string"}}}
+    return raw
+
+
+def selected_proposal(raw, fields, optional=()):
+    from botmerge.inference import Journey, Profile, map_candidates
+
+    class Planner:
+        def generate(self, stage, payload, schema):
+            (packet,) = payload["operations"]
+            assert packet["field_selectors"] == {
+                "metrics": {"metrics.load": "load", "metrics.cost": "cost"}
+            }
+            assert "metrics" not in packet["optional_inputs"]
+            assert "metrics.unknown" not in packet["response_fields"]
+            assert "metrics_labels.cost" not in packet["response_fields"]
+            assert "metrics.internal_cost" not in packet["response_fields"]
+            return schema.model_validate(
+                {
+                    "operations": [
+                        {
+                            "path": packet["path"],
+                            "status": "candidate",
+                            "fields": fields,
+                            "optional_inputs": list(optional),
+                            "journey": 0,
+                            "reason": "Read usage and cost",
+                        }
+                    ]
+                }
+            )
+
+    page = Page("Test", ("Read load and cost",), "", "digest")
+    profile = Profile(journeys=[Journey(task="Read usage", passage=0, quote="Read load")], gaps=[])
+    proposals = discover(
+        page,
+        "report",
+        parse_spec(json.dumps(raw)),
+        registered_origin=Origin(raw["servers"][0]["url"]),
+    )
+    (mapped,) = map_candidates(Planner(), profile, proposals, raw)
+    return mapped
+
+
+@pytest.mark.parametrize("explode", [True, False])
+def test_response_fields_drive_approved_query_only(explode):
+    from urllib.parse import parse_qs, urlsplit
+
+    fields = ["metrics.load", "metrics.cost", "record.value"]
+    candidate = selected_proposal(selection_spec(explode=explode), fields, ["code"])
+    assert candidate.manifest["fixed_query"] == {"metrics": ["cost", "load"]}
+    config = approved_config(candidate, fields, True)
+    assert set(config["input_schema"]["required"]) == {"code", "period"}
+    assert "metrics" not in config["input_schema"]["properties"]
+    args = {"code": "AAA", "period": 2}
+    query = parse_qs(urlsplit(build_target(config, args)).query)
+    assert query == {"period": ["2"], "metrics": ["cost", "load"] if explode else ["cost,load"]}
+    with pytest.raises(ValueError):
+        build_target(config, {**args, "metrics": "load"})
+    with pytest.raises(ValueError):
+        build_target({**config, "fixed_query": {"metrics": ["internal_cost"]}}, args)
+    with pytest.raises(ValueError, match="Missing approved field"):
+        project(config, {"record": {"value": 2}, "metrics": {"load": 5}})
+    reduced = approved_config(candidate, ["metrics.load"], True)
+    assert reduced["fixed_query"] == {"metrics": ["load"]}
+    assert project(reduced, {"metrics": {"load": 5, "cost": 4}}) == {"metrics.load": 5}
+    simple = approved_config(candidate, ["record.value"], True)
+    assert "metrics" not in build_target(simple, args)
+
+
+def test_selector_invalid_or_over_limit_cannot_activate():
+    with pytest.raises(ValueError, match="bounds"):
+        selected_proposal(selection_spec(maximum=1), ["metrics.cost", "metrics.load"])
+    with pytest.raises(ValueError, match="field"):
+        selected_proposal(selection_spec(), ["metrics.unknown"])
+    with pytest.raises(ValueError, match="optional"):
+        selected_proposal(selection_spec(), ["metrics.cost"], ["metrics"])
+
+
+def test_unsupported_array_encoding_and_ambiguous_flat_selection():
+    raw = selection_spec()
+    path = "/reference/{code}"
+    item = raw["paths"][path]
+    op = item["get"]
+    op["parameters"][-1]["style"] = "pipeDelimited"
+    origin = Origin(raw["servers"][0]["url"])
+    cfg = compile_read(raw, origin, path, item, op, "source")
+    assert set(cfg["response_fields"]) == {"record.value"}
+    properties = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
+    properties["total"] = {"type": "integer"}
+    add = {
+        "name": "include",
+        "in": "query",
+        "schema": {"type": "array", "items": {"type": "string", "enum": ["total"]}},
+    }
+    op["parameters"].append(add)
+    cfg = compile_read(raw, origin, path, item, op, "source")
+    assert cfg["field_selectors"] == {"total": {"parameter": "include", "value": "total"}}
+    op["parameters"].append({**add, "name": "columns"})
+    cfg = compile_read(raw, origin, path, item, op, "source")
+    assert "total" not in cfg["response_fields"]
+
+
+def test_wide_series_do_not_hide_sibling_selector_group():
+    from botmerge.contracts import response_fields
+
+    series = {
+        "type": "object",
+        "properties": {
+            f"entry_{i}": {"type": "array", "items": {"type": "number"}} for i in range(800)
+        },
+    }
+    result = response_fields(
+        {},
+        {
+            "type": "object",
+            "properties": {
+                "history": series,
+                "metrics": {"type": "object", "properties": {"load": {"type": "integer"}}},
+            },
+        },
+    )
+    assert "metrics.load" in result and len(result) == 801

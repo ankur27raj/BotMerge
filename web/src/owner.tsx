@@ -126,6 +126,17 @@ function ProposalCard({
           </ul>
         </div>
       )}
+      {p.fixed_query && Object.keys(p.fixed_query).length > 0 && (
+        <div className="operation-inputs">
+          <strong>Fixed query parameters</strong>
+          <ul>
+            {Object.entries(p.fixed_query).map(([name, values]) => (
+              <li key={name}><code>{name}</code> · {values.join(", ")}</li>
+            ))}
+          </ul>
+          <p className="help">The gateway adds these values to request the approved fields.</p>
+        </div>
+      )}
       {p.auth && p.auth.length > 0 && (
         <p className="field-list">
           <strong>Documented authentication</strong>

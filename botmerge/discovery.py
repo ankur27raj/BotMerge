@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from jsonschema import Draft202012Validator
 from openapi_spec_validator import validate
 
-from .contracts import compile_read, deref
+from .contracts import compile_read, deref, selector_query
 from .policy import Registry, Scope
 from .transport import Origin, check_path, fetch
 
@@ -283,4 +283,7 @@ def approved_config(
     proposed = set(manifest.get("proposed_fields", available))
     if not fields or not set(fields) <= proposed & available.keys():
         raise ValueError("Explicit field selection is required")
-    return {**manifest, "fields": sorted(set(fields))}
+    config = {**manifest, "fields": sorted(set(fields))}
+    if "selectors" in manifest:
+        config["fixed_query"] = selector_query(manifest, fields)
+    return config

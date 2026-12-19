@@ -358,6 +358,7 @@ def make_dashboard(
                         "active": m.get("name") in active,
                         "reason": p["reason"],
                         "fields": m.get("proposed_fields", []),
+                        "fixed_query": m.get("fixed_query", {}),
                         "description": m.get("description")
                         or p.get("inventory", {}).get("description", ""),
                         "delegated": bool(m.get("delegated")),

@@ -99,3 +99,10 @@ PY
 Replace `BOT_UUID` with the copied UUID. A missing token count means the provider supplied no usage for that receipt. Record retries separately and retain the first outcome. Browser network exports contain admission credentials, so record only the timings and statuses.
 
 To repeat the seven browser checks automatically, run `.venv/bin/python -m demo.clinic_acceptance --data /tmp/botmerge-clinic-acceptance-01` with a new directory and the frontend built. It uses real Gemini, starts a private workspace, and records each model receipt and strict pass/fail outcome. Reuse its directory and port with `--resume` to exercise the saved publication. Add `--replay-policy-cases` to limit a replay to two messages.
+
+## Check a public API without uploads
+
+1. On [New bot](http://127.0.0.1:8790/#new) set **API endpoint** to `https://api.open-meteo.com/v1/forecast` and **API documentation URL** to `https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml`. Leave everything else empty and choose **Create bot**.
+2. On Home, open the bot. Review the proposed GET, origin, required latitude and longitude and selected response fields. Check that each selected measurement appears under **Fixed query parameters** for the matching group. The selected fields can vary between imports.
+3. If the proposal is appropriate for your authorized local test, approve and publish the local revision. Open **Preview chat**. Ask “What is the weather at latitude 28.61 and longitude 77.20?” Expect approved measurements with a live source. Ask “What about latitude 39.74 and longitude -104.99?” and then “Repeat the previous request.” Expect fresh reads for the new coordinates.
+4. Ask about elevation only if the reviewed output includes that field. A response containing other weather data alone does not answer an elevation question. Asking for weather using only a city should produce a request for coordinates. An unrelated request should be declined.

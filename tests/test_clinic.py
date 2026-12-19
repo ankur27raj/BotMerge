@@ -85,6 +85,8 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                 day = history[-1]["read"]["arguments"]["day"]
             if "why" in terms:
                 parts = [types.Part.from_function_call(name="decline", args={})]
+            elif "how" in terms and history[-1].get("missing_parameter"):
+                parts = [types.Part.from_function_call(name="clarify_reference", args={})]
             elif "those" in terms:
                 assert len({h["read"]["arguments"]["day"] for h in history if "read" in h}) == 2
                 # Deliberately guess a real prior value. The application must clarify before dispatch.
@@ -97,7 +99,7 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                 parts = [
                     types.Part.from_function_call(name="calendar_availability", args={"day": day})
                 ]
-            elif "slots" in terms and "tentative" not in terms:
+            elif "who" in terms or ("slots" in terms and "tentative" not in terms):
                 parts = [types.Part.from_function_call(name="clarify", args={"parameter": "day"})]
             else:
                 parts = [
@@ -205,6 +207,13 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
             assert not declined["citations"] and len(reads) == before_decline
             assert packets[-1]["bot_profile"] == {"tasks": ["List appointment slots"]}
             assert "passages" not in packets[-1]
+            assert ask("Show appointment slots")["kind"] == "clarify"
+            # The model repeats the pending question after the topic was lost.
+            assert ask("Who invented calculus?")["kind"] == "abstain"
+            assert packets[-1]["matched_business_terms"] == []
+            assert ask("Show appointment slots")["kind"] == "clarify"
+            assert ask("How tall are giraffes?")["kind"] == "abstain"
+            assert len(reads) == before_decline
             return
         with sqlite3.connect(tmp_path / "appointments.db") as db:
             db.execute("UPDATE availability SET start='11:25' WHERE day='2026-12-15'")

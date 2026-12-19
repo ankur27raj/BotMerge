@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from collections import defaultdict, deque
 from datetime import date
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -169,26 +170,141 @@ def iso_date(value):
 
 def response_fields(spec, schema):
     leaves = {}
-    visited = 0
-
-    def walk(raw, path, depth):
-        nonlocal visited
-        visited += 1
-        if depth > 8 or visited > 1024:
-            return
+    # Inspect shallow fields across sibling groups before spending the budget
+    # on deeply nested series. Bound queued work even for repeated references.
+    pending: deque[tuple[dict, str, int]] = deque([(schema, "", 0)])
+    remaining = 4096
+    while pending and remaining:
+        raw, path, depth = pending.popleft()
+        remaining -= 1
         node = deref(spec, raw)
         typ = node.get("type")
         if typ in ("number", "integer", "boolean", "string") and path:
             leaves[path] = {"type": typ}
+        elif depth >= 8 or len(pending) >= remaining:
+            continue
         elif typ == "array" and path and "items" in node:
-            walk(node["items"], path + "[]", depth + 1)
+            pending.append((node["items"], path + "[]", depth + 1))
         elif typ == "object" or "properties" in node:
             for k, v in node.get("properties", {}).items():
+                if len(pending) >= remaining:
+                    break
                 if IDENT.fullmatch(k) and not PRIVATE.search(k):
-                    walk(v, (path + "." if path else "") + k, depth + 1)
+                    pending.append((v, (path + "." if path else "") + k, depth + 1))
 
-    walk(schema, "", 0)
     return leaves
+
+
+def _field_selector(spec, parameter, schema):
+    """Support finite, explicitly enumerated form query arrays. Never expose these as tool inputs."""
+    if (
+        parameter.get("style", "form") != "form"
+        or parameter.get("allowReserved")
+        or set(schema)
+        - {
+            "type",
+            "items",
+            "minItems",
+            "maxItems",
+            "uniqueItems",
+            "description",
+            "title",
+            "example",
+            "examples",
+            "default",
+        }
+    ):
+        return None
+    items = deref(spec, schema.get("items", {}))
+    if items.get("type") != "string" or not items.get("enum") or len(items["enum"]) > 1024:
+        return None
+    shape = scalar(spec, items)
+    shape.pop("enum")
+    validator = Draft202012Validator(shape)
+    choices = [
+        v
+        for v in items["enum"]
+        if isinstance(v, str)
+        and IDENT.fullmatch(v)
+        and not PRIVATE.search(v)
+        and validator.is_valid(v)
+    ]
+    return {
+        "values": choices,
+        "explode": parameter.get("explode", True),
+        "minimum": max(1, schema.get("minItems", 1)),
+        "maximum": min(8, schema.get("maxItems", 8)),
+    }
+
+
+def _bind_fields(leaves, arrays):
+    """Resolve structural dependencies from documented group and member names."""
+    # A same-named query array controls its response group. An enumerated flat
+    # projection must name actual top-level fields and have a unique selector.
+    if not arrays:
+        return {}
+    bound = {}
+    groups = {field.split(".")[0].removesuffix("[]") for field in leaves if "." in field}
+    flat = {field.removesuffix("[]") for field in leaves if "." not in field}
+    flat_options: dict[str, list[str]] = defaultdict(list)
+    controlled = groups & arrays.keys()
+    for name, selector in arrays.items():
+        if selector and name not in groups and set(selector["values"]) <= flat:
+            for key in set(selector["values"]):
+                flat_options[key].append(name)
+    for field in list(leaves):
+        root, dot, member = field.partition(".")
+        root = root.removesuffix("[]")
+        if dot and root in arrays:
+            key = member.removesuffix("[]")
+            matches = [root] if arrays[root] and key in arrays[root]["values"] else []
+        elif dot and any(root.startswith(name + "_") for name in controlled):
+            # Sibling metadata groups can depend on a selection but are not
+            # themselves documented selectable groups.
+            matches = []
+        elif not dot:
+            key = root
+            matches = flat_options[root]
+            if not matches:
+                continue
+        else:
+            continue
+        if len(matches) != 1:
+            del leaves[field]
+            continue
+        name = matches[0]
+        bound[field] = {"parameter": name, "value": key}
+    return bound
+
+
+def selector_query(manifest, fields):
+    """Resolve only the selected projection, including after narrower approval."""
+    if "selectors" not in manifest:
+        return {}
+    values: dict[str, set[str]] = defaultdict(set)
+    for field in fields:
+        link = manifest["field_selectors"].get(field)
+        if link:
+            name, value = link["parameter"], link["value"]
+            selector = manifest["selectors"].get(name)
+            if (
+                not selector
+                or name in manifest["parameters"]
+                or not IDENT.fullmatch(name)
+                or PRIVATE.search(name)
+                or value not in selector["values"]
+                or not IDENT.fullmatch(value)
+                or PRIVATE.search(value)
+            ):
+                raise ValueError("Invalid response selector")
+            values[name].add(value)
+    result = {}
+    for name, members in values.items():
+        selector = manifest["selectors"][name]
+        if not selector["minimum"] <= len(members) <= selector["maximum"]:
+            raise ValueError("Response selection exceeds documented or local bounds")
+        result[name] = sorted(members)
+    return result
 
 
 def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None, service=None):
@@ -255,6 +371,7 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
         raise ValueError("Invalid path")
     check_path(path)
     params = {}
+    arrays: dict[str, dict | None] = {}
     for entry in [*item.get("parameters", []), *op.get("parameters", [])]:
         p = deref(spec, entry)
         name = p["name"]
@@ -267,7 +384,12 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
                 raise ValueError("Unsupported required parameter")
             continue
         try:
-            shape = scalar(spec, p["schema"])
+            raw = deref(spec, p["schema"])
+            if p["in"] == "query" and raw.get("type") == "array" and not p.get("required"):
+                arrays[name] = None
+                arrays[name] = _field_selector(spec, p, raw)
+                continue
+            shape = scalar(spec, raw)
         except (ValueError, KeyError):
             if p.get("required"):
                 raise
@@ -291,6 +413,8 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
         leaves = {k: v for k, v in leaves.items() if k in service_auth["operations"][path]}
     if binding:
         leaves = {k: v for k, v in leaves.items() if k in binding["fields"]}
+    links = _bind_fields(leaves, arrays)
+    selectors = {link["parameter"]: arrays[link["parameter"]] for link in links.values()}
     if not leaves:
         raise ValueError("No supported response fields")
     opid = op.get("operationId") or "read_" + hashlib.sha256(path.encode()).hexdigest()[:12]
@@ -314,6 +438,7 @@ def compile_read(spec, origin: Origin, path, item, op, source, *, delegated=None
         "input_schema": inputs,
         "parameters": params,
         "response_fields": leaves,
+        **({"selectors": selectors, "field_selectors": links} if links else {}),
         "media_type": mime,
         "origin": origin.url,
         "attribution": str(spec.get("info", {}).get("title", ""))[:160],
@@ -326,7 +451,13 @@ def build_target(config, args):
     if not Draft202012Validator(schema).is_valid(args):
         raise ValueError("Invalid arguments")
     path = config["path"]
-    query = {}
+    query: dict = {}
+    if config.get("selectors"):
+        fixed = selector_query(config, config["fields"])
+        if fixed != config.get("fixed_query") or fixed.keys() & args.keys():
+            raise ValueError("Response selector differs from approval")
+        for name, values in fixed.items():
+            query[name] = values if config["selectors"][name]["explode"] else ",".join(values)
     for k, v in args.items():
         if config["parameters"][k]["schema"].get("format") == "date" and not iso_date(v):
             raise ValueError("Invalid calendar date")
@@ -340,7 +471,7 @@ def build_target(config, args):
     check_path(path)
     if "{" in path or "}" in path or urlsplit(path).netloc:
         raise ValueError("Incomplete path")
-    return path + ("?" + urlencode(query) if query else "")
+    return path + ("?" + urlencode(query, doseq=True) if query else "")
 
 
 def project(config, payload):

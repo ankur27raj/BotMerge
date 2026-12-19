@@ -22,6 +22,7 @@ export interface Proposal {
   status: string;
   reason: string;
   fields: string[];
+  fixed_query?: Record<string, string[]>;
   inputs?: { name: string; location: string; required: boolean }[];
   auth?: string[];
   delegated?: boolean;

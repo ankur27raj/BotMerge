@@ -235,6 +235,8 @@ class Runtime:
         # Retain conversational syntax alongside approved source vocabulary. This list
         # controls disclosure only. No token selects a route or grants an argument.
         terms, supplied = permitted_terms(question, vocabulary | _SYNTAX, entries)
+        matched = sorted(set(keywords) - _SYNTAX)
+        withheld = len(query_words - set(keywords) - _SYNTAX)
         record: dict = {"terms": terms}
         history: list[dict] = []
         state_key = "recent_requests"
@@ -249,7 +251,8 @@ class Runtime:
                     selected.append(passage)
             packet = {
                 "terms_in_order": terms,
-                "unmatched_content_terms": len(query_words - set(keywords) - _SYNTAX),
+                "matched_business_terms": matched,
+                "unmatched_content_terms": withheld,
                 "request_history": history,
                 "bot_profile": publication["snapshot"]["prompt"]["context"],
                 "evidence": [
@@ -301,6 +304,17 @@ class Runtime:
             )
             return {"completed": True}
 
+        def unsupported_followup():
+            # A pending question cannot by itself justify another clarification
+            # when all new content was withheld and no argument was supplied.
+            return (
+                history
+                and (history[-1].get("missing_parameter") or history[-1].get("ambiguous_reference"))
+                and withheld
+                and not matched
+                and not supplied
+            )
+
         def clarify(parameter: str) -> dict:
             """Ask the visitor for a missing required API argument, using its documented name."""
             if not any(
@@ -308,6 +322,8 @@ class Runtime:
                 for _, cfg in entries.values()
             ):
                 raise Denied("Unknown parameter")
+            if unsupported_followup():
+                return decline()
             record["missing_parameter"] = parameter
             result.update(kind="clarify", answer=f"Which {parameter} should I use?")
             return {"completed": True}
@@ -321,6 +337,8 @@ class Runtime:
 
         def clarify_reference() -> dict:
             """Ask the visitor to identify the earlier request or option they mean."""
+            if unsupported_followup():
+                return decline()
             record["ambiguous_reference"] = True
             result.update(kind="clarify", answer="Which earlier request or option do you mean?")
             return {"completed": True}
