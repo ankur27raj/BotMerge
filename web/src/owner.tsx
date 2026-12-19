@@ -129,7 +129,7 @@ function ProposalCard({
   const canApprove =
     review && !busy && p.status === "candidate" && p.decision !== "approved";
   const canReject =
-    review && !busy && p.status !== "excluded" && p.decision !== "rejected";
+    review && !busy && p.status !== "excluded" && p.status !== "pending" && p.decision !== "rejected";
   return (
     <article className="proposal" data-path={p.path}>
       <div className="row">
@@ -355,6 +355,7 @@ function BotView({
   expired: () => void;
 }) {
   const [bot, setBot] = useState<Detail>();
+  const [transfers,setTransfers]=useState<{revision:number;keys:string[]}>({revision:0,keys:[]});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
@@ -422,6 +423,7 @@ function BotView({
     account.sites.find((s) => s.url === bot.website)?.sources || []
   ).filter((s) => !bot.sources.includes(s));
   const selected = extras.includes(source) ? source : extras[0];
+  const routes = bot.revision===transfers.revision ? transfers.keys : [];
   const canReview = bot.stage === "review";
   const canAddSource = canReview || bot.stage === "published";
   const remaining = bot.proposals.filter(
@@ -495,6 +497,11 @@ function BotView({
           {bot.proposals.length > 0 && (
             <section>
               <h2>Capability review</h2>
+              {canAddSource && bot.proposals.some(p=>p.status==="pending") && (
+                <button disabled={busy} onClick={()=>void mutate("/continue",{revision:bot.revision})}>
+                  Review next batch
+                </button>
+              )}
               {bot.proposals.map((p) => (
                 <ProposalCard
                   key={p.id + "/" + bot.revision}
@@ -526,11 +533,23 @@ function BotView({
                 {remaining === 1 ? "candidate" : "candidates"} to publish.
               </p>
             )}
+            {canReview && Object.entries(bot.routes ?? {}).map(([key,r])=>(
+              <div key={key}>
+                <h3>Optional public lookup</h3>
+                <p>{r.lookup} at {r.from_origin} searches by {r.input}. Require one exact match on {r.match} before calling {r.target} at {r.to_origin}.</p>
+                {!!r.qualifiers?.length && <p>Optional local matching fields · {r.qualifiers.join(", ")}</p>}
+                <ul>{Object.entries(r.transfer).map(([arg,field])=>
+                  <li key={arg}>{field} → {arg} ({r.types[arg]})</li>)}</ul>
+                <label><input type="checkbox" checked={routes.includes(key)} disabled={busy || (!routes.includes(key) && routes.length>=8)}
+                  onChange={e=>setTransfers({revision:bot.revision,keys:e.target.checked?[...routes,key]:routes.filter(k=>k!==key)})}/>
+                  Allow this transfer after visitor confirmation. I verified the public fields have matching meanings and units.</label>
+              </div>
+            ))}
             {canReview && (
               <button
                 disabled={busy || remaining > 0}
                 onClick={() =>
-                  void mutate("/publish", { revision: bot.revision })
+                  void mutate("/publish", { revision: bot.revision, routes })
                 }
               >
                 {bot.published ? "Publish changes" : "Publish chatbot"}
@@ -790,6 +809,7 @@ export function Dashboard() {
             cancel={home}
             expired={expired}
             created={() => {
+              setBots(undefined);
               home();
               void loadAccount();
             }}

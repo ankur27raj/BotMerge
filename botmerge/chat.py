@@ -60,14 +60,25 @@ def choose(workspace, scope, page, tools, question):
     return route
 
 
-async def answer(workspace, scope, question, mcp_url, credentials, origins, viewer):
+async def answer(
+    workspace, scope, question, mcp_url, credentials, origins, viewer, confirmation=""
+):
     import asyncio
 
     publication = workspace.publication(scope)
     page = publication["page"]
     if workspace.runtime:
         return await workspace.runtime.answer(
-            workspace, scope, page, publication, question, mcp_url, credentials, origins, viewer
+            workspace,
+            scope,
+            page,
+            publication,
+            question,
+            mcp_url,
+            credentials,
+            origins,
+            viewer,
+            confirmation,
         )
     auth = "Bearer " + secrets.token_urlsafe(32)
     for _, cfg in workspace.registry.shared_tools(scope).values():

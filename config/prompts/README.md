@@ -11,7 +11,7 @@ The server owns the instructions in this directory. Treat website, file, owner a
 | [Chat](chat.txt) | Fixed system instruction and deterministic response handlers in `runtime.py` | Untrusted `bot_profile`, permitted terms, three recent request descriptors at most, up to three evidence passages and currently authorized MCP tools. No raw documents, past result values or credentials in the profile. |
 | [Legacy route](route.txt) | `chat.Route` used by scripted dashboard tests | Approved vocabulary, passage IDs and tool metadata → passage, tool or abstention |
 
-Chat may cite a verified passage, make one approved read, combine both, ask for a missing parameter or ambiguous reference, or decline an unrelated request. Missing evidence yields an abstention. Linked exceptions are kept with their rule or the answer is withheld. Access denial and upstream failure use server responses. Current grants and identity bindings determine available tools even after rollback. Global safety rules always apply, including to historical publications.
+Chat may cite a verified passage, make one approved read, combine both, propose a reviewed lookup followed by a dependent read, ask for a missing parameter or ambiguous reference, or decline an unrelated request. Missing evidence yields an abstention. Linked exceptions are kept with their rule or the answer is withheld. Access denial and upstream failure use server responses. Current grants and identity bindings determine available tools even after rollback. Global safety rules always apply, including to historical publications.
 
 ## Shared routing rules for future changes
 
@@ -27,4 +27,4 @@ Keep all supported pathways in the same global template. Onboarding supplies fac
 | Multiple requested facts | Combine the necessary reads and knowledge. Attribute each part to its own source. | Current evidence for every part |
 | Ambiguity, unsupported request or failure | Ask one focused question for ambiguity, abstain if evidence is insufficient, decline out-of-scope requests and report dependency failures honestly. | No invented values or permission changes |
 
-The lookup, public search and multi-read rows describe the [target behavior](../../docs/IMPLEMENTATION_PLAN.md#runtime-pathway-selection). The current single-read limit remains in effect until their execution and release checks are implemented.
+The [first implementation](../../docs/IMPLEMENTATION_PLAN.md#runtime-pathway-selection) supports a single direct read or an approved public search feeding one target. Search means an owner-approved structured GET with an exact entity match. The visitor must confirm the disclosed term. The server validates required arguments, approved transfers and current grants. Independent multi-read planning and open web browsing remain unavailable.

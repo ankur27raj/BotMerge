@@ -4,6 +4,7 @@ import re
 
 from google.genai import types
 
+from .contracts import canonical_fields
 from .discovery import words
 from .policy import Denied
 
@@ -15,13 +16,28 @@ def selection_key(config):
     return key
 
 
-def declare_selections(request, entries):
+def declare_selections(request, entries, matched=()):
     """Add presentation choices to this model request only, never the cached MCP tools."""
+    # Prefer detailed descriptions for the most relevant operations. Every read
+    # retains its name, summary, argument schema and selectable result fields.
+    intent = set(matched)
+    ranked = sorted(
+        entries,
+        key=lambda name: len(intent & words(entries[name][1].get("description", ""))),
+        reverse=True,
+    )
+    detailed = set(ranked[:4])
     for tool in request.config.tools or []:
         for declaration in tool.function_declarations or []:
             if declaration.name not in entries:
                 continue
             _, cfg = entries[declaration.name]
+            if cfg.get("operation_summary"):
+                summary = cfg["operation_summary"][:180]
+                usage = cfg.get("usage") if declaration.name in detailed else None
+                declaration.description = summary + (
+                    f" Use for: {usage['use_when']}. Avoid: {usage['avoid_when']}." if usage else ""
+                )
             fields = cfg["fields"]
             if len(fields) < 2:
                 continue
@@ -58,11 +74,13 @@ def select_fields(config, requested):
     if (
         not isinstance(requested, list)
         or not 1 <= len(requested) <= len(allowed)
-        or not all(isinstance(key, str) and key in allowed for key in requested)
-        or len(set(requested)) != len(requested)
+        or not all(isinstance(key, str) for key in requested)
     ):
         return []
-    return list(requested)
+    fields = canonical_fields(allowed, requested)
+    if len(set(fields)) != len(fields) or not set(fields) <= set(allowed):
+        return []
+    return list(fields)
 
 
 def focus_fields(config, requested, *, previous, arguments, matched, withheld, terms):
@@ -115,7 +133,7 @@ def render_live(config, fields, values, units=None):
     groups: dict[str, list[str]] = {}
     for key in fields:
         group, marker, _ = key.partition("[].")
-        groups.setdefault(group if marker else "", []).append(key)
+        groups.setdefault((group or "items") if marker else "", []).append(key)
     sentences = []
     for group, keys in groups.items():
         if group:

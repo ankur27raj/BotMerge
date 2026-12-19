@@ -9,6 +9,8 @@ type Draft = {
   website: string;
   endpoint: string;
   docs: string;
+  lookup: string;
+  lookupDocs: string;
   files: File[];
 };
 
@@ -102,6 +104,8 @@ export function Onboarding({ account, created, cancel, expired }: Props) {
     website: "",
     endpoint: "",
     docs: "",
+    lookup: "",
+    lookupDocs: "",
     files: [],
   });
   const [error, setError] = useState("");
@@ -130,6 +134,10 @@ export function Onboarding({ account, created, cancel, expired }: Props) {
       const website = sourceURL(form.website, "Website", account);
       const endpoint = sourceURL(form.endpoint, "API endpoint", account);
       const docs = sourceURL(form.docs, "API documentation", account);
+      const lookup = sourceURL(form.lookup, "Lookup endpoint", account);
+      const lookupDocs = sourceURL(form.lookupDocs, "Lookup documentation", account);
+      if ((lookup || lookupDocs) && !endpoint && !docs && !spec)
+        throw new Error("Add a primary API for the lookup to support.");
       if (!website && !endpoint && !docs && !form.files.length)
         throw new Error(
           "Add a website, API endpoint, documentation link or file.",
@@ -166,6 +174,8 @@ export function Onboarding({ account, created, cancel, expired }: Props) {
         website: website?.origin,
         endpoint: endpoint?.href,
         docs_url: docs?.href,
+        lookup_endpoint: lookup?.href,
+        lookup_docs_url: lookupDocs?.href,
         spec: await spec?.text(),
         source_name: source,
         documents,
@@ -214,6 +224,12 @@ export function Onboarding({ account, created, cancel, expired }: Props) {
               />
             </label>
           ))}
+          <details>
+            <summary>Public lookup API (optional)</summary>
+            <p>Use a second documented service to find missing inputs. Review field transfers before publishing.</p>
+            <label>Lookup endpoint<input type="url" value={form.lookup} onChange={e=>update({lookup:e.target.value})} /></label>
+            <label>Lookup documentation URL<input type="url" value={form.lookupDocs} onChange={e=>update({lookupDocs:e.target.value})} /></label>
+          </details>
           <div>
             <label
               className={"upload" + (dragging ? " dragging" : "")}

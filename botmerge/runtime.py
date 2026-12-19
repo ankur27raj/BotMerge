@@ -5,6 +5,8 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
+import time
 from contextlib import asynccontextmanager
 from uuid import UUID
 
@@ -14,6 +16,7 @@ from google.genai import types
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import URL
 
+from . import pathways
 from .contracts import iso_date
 from .discovery import words
 from .inference import PROMPTS
@@ -49,7 +52,10 @@ def permitted_terms(question, vocabulary, entries):
         str(value).casefold(): str(value)
         for _, cfg in entries.values()
         for parameter in cfg.get("parameters", {}).values()
-        for value in parameter["schema"].get("enum", [])
+        for value in [
+            *parameter["schema"].get("enum", []),
+            *([parameter["example"]] if "example" in parameter else []),
+        ]
     }
     terms = []
     supplied = set()
@@ -123,6 +129,7 @@ class Runtime:
         self.bots = {}
         self.lock = asyncio.Lock()
         self.inflight = set()
+        self.pending: dict[str, pathways.Pending] = {}
         self.tool_users: dict = {}
         self.retired: set = set()
         self.headers: dict[str, str] = {}
@@ -193,7 +200,17 @@ class Runtime:
                         await toolset.close()
 
     async def answer(
-        self, workspace, scope, page, publication, question, url, credentials, origins, viewer
+        self,
+        workspace,
+        scope,
+        page,
+        publication,
+        question,
+        url,
+        credentials,
+        origins,
+        viewer,
+        confirmation="",
     ):
         revision = publication["revision"]
         all_entries = workspace.registry.shared_tools(scope)
@@ -204,6 +221,7 @@ class Runtime:
             for name, (grant, cfg) in all_entries.items()
             if not cfg.get("delegated") or grant in bindings
         }
+        routes = pathways.active_routes(publication["snapshot"], entries)
         selected, conflicts = knowledge_selection(page, question)
         query_words = words(question)
         vocabulary = {w for w in query_words if w in (page.index or {})}
@@ -213,12 +231,22 @@ class Runtime:
                 for _, cfg in entries.values()
             )
         )
+        # A unique prefix of a published term can convey the visitor's abbreviated
+        # intent without disclosing other unknown text or choosing a route.
+        if routes:
+            vocabulary |= {
+                word
+                for word in query_words
+                if len(word) >= 4 and sum(term.startswith(word) for term in vocabulary) == 1
+            }
         keywords = sorted(query_words & vocabulary)
         result: dict = {
             "kind": "abstain",
             "answer": "The published sources do not establish an answer.",
             "citations": [],
         }
+        if not confirmation and viewer not in self.inflight:
+            self.pending.pop(viewer, None)
         if question.strip().casefold() in {"hi", "hello", "hey"}:
             return (
                 {
@@ -239,6 +267,45 @@ class Runtime:
         terms, supplied = permitted_terms(question, vocabulary | _SYNTAX, entries)
         matched = sorted(set(keywords) - _SYNTAX)
         withheld = len(query_words - set(keywords) - _SYNTAX)
+        refs = (
+            pathways.references(question, vocabulary | _SYNTAX | {v.casefold() for v in supplied})
+            if routes
+            else {}
+        )
+        if confirmation:
+            async with self.turn(viewer):
+                pending = self.pending.pop(viewer, None)
+                if pending is None:
+                    raise Denied("No current lookup")
+                key, ref, fields = pending.verify(access, workspace.digest(question), confirmation)
+                if key not in routes or ref not in refs:
+                    raise Denied("Lookup unavailable")
+                attempts: list[str] = []
+                try:
+                    reply, release = await pathways.execute(
+                        routes[key],
+                        refs[ref][2],
+                        fields,
+                        entries,
+                        access,
+                        url,
+                        credentials,
+                        attempts,
+                    )
+                except (TimeoutError, ExceptionGroup) as error:
+                    raise LiveReadError() from error
+                return reply, revision, release
+        if refs:
+            # Rebuild the visible token order with placeholders where private spans occurred.
+            terms = []
+            position = 0
+            for ref, (start, end, _) in refs.items():
+                terms.extend(
+                    permitted_terms(question[position:start], vocabulary | _SYNTAX, entries)[0]
+                )
+                terms.append(ref)
+                position = end
+            terms.extend(permitted_terms(question[position:], vocabulary | _SYNTAX, entries)[0])
         record: dict = {"terms": terms}
         history: list[dict] = []
         state_key = "recent_requests"
@@ -246,7 +313,7 @@ class Runtime:
         def prepare(callback_context, llm_request):
             # ADK session state contains only completed request descriptors. Keep earlier
             # knowledge text, provider prose, credentials and tool results out of context.
-            declare_selections(llm_request, entries)
+            declare_selections(llm_request, entries, matched)
             history.extend(callback_context.state.get(state_key, [])[-3:])
             for turn in reversed(history):
                 passage = turn.get("passage")
@@ -269,6 +336,12 @@ class Runtime:
                     for i in selected
                 ],
             }
+            if routes and refs:
+                packet["public_references"] = list(refs)
+                packet["lookup_routes"] = {
+                    key: {k: route[k] for k in ("lookup", "target", "input", "transfer")}
+                    for key, route in routes.items()
+                }
             llm_request.contents = [
                 types.Content(role="user", parts=[types.Part.from_text(text=json.dumps(packet))])
             ]
@@ -278,7 +351,7 @@ class Runtime:
                 record.pop("passage", None)
             callback_context.state[state_key] = [*history[-2:], record]
 
-        grant: UUID | DelegatedRelease | None = None
+        grant: UUID | DelegatedRelease | pathways.ChainRelease | None = None
         used: set[str] = set()
         parts: list[dict] = []
 
@@ -307,16 +380,52 @@ class Runtime:
             )
             return {"completed": True}
 
-        def unsupported_followup():
-            # A pending question cannot by itself justify another clarification
-            # when all new content was withheld and no argument was supplied.
-            return (
-                history
-                and (history[-1].get("missing_parameter") or history[-1].get("ambiguous_reference"))
-                and withheld
-                and not matched
-                and not supplied
+        pending_lookups: list[pathways.Pending] = []
+
+        def lookup_then_read(route_id: str, reference: str, answer_fields: list[str]) -> dict:
+            """Resolve one public reference via a listed lookup route and read the target.
+            Use the route ID, an opaque reference from this turn and only target answer fields.
+            """
+            nonlocal grant
+            if route_id not in routes or reference not in refs:
+                raise Denied("Invalid lookup plan")
+            route = routes[route_id]
+            cfg = entries[route["target"]][1]
+            fields = focus_fields(
+                cfg,
+                answer_fields,
+                previous=None,
+                arguments={},
+                matched=matched,
+                withheld=withheld,
+                terms=terms,
             )
+            if not fields:
+                result.update(kind="clarify", answer="Which detail would you like me to look up?")
+                return {"completed": True}
+            term = refs[reference][2]
+            grant = pathways.ChainRelease(entries[route["lookup"]][0], entries[route["target"]][0])
+            record["lookup_request"] = {"target": route["target"], "fields": fields}
+            query, _, qualifier = term.partition(",")
+            token = secrets.token_urlsafe(32)
+            pending_lookups.append(
+                pathways.Pending(
+                    token,
+                    access,
+                    workspace.digest(question),
+                    route_id,
+                    reference,
+                    fields,
+                    time.monotonic() + 120,
+                )
+            )
+            detail = f" I’ll check “{qualifier.strip()}” locally." if qualifier else ""
+            result.update(
+                kind="clarify",
+                answer=f"May I send “{query}” to {route['from_origin']} as a public search and use the match at {route['to_origin']}?{detail} Only confirm if the term is public.",
+                confirmation=token,
+            )
+            return {"completed": True}
 
         def clarify(parameter: str) -> dict:
             """Ask the visitor for a missing required API argument, using its documented name."""
@@ -325,8 +434,6 @@ class Runtime:
                 for _, cfg in entries.values()
             ):
                 raise Denied("Unknown parameter")
-            if unsupported_followup():
-                return decline()
             record["missing_parameter"] = parameter
             result.update(kind="clarify", answer=f"Which {parameter} should I use?")
             return {"completed": True}
@@ -340,8 +447,6 @@ class Runtime:
 
         def clarify_reference() -> dict:
             """Ask the visitor to identify the earlier request or option they mean."""
-            if unsupported_followup():
-                return decline()
             record["ambiguous_reference"] = True
             result.update(kind="clarify", answer="Which earlier request or option do you mean?")
             return {"completed": True}
@@ -353,13 +458,27 @@ class Runtime:
             nonlocal ambiguous
             if tool.name not in entries and tool.name not in {
                 "cite",
+                "lookup_then_read",
                 "clarify",
                 "clarify_reference",
                 "decline",
             }:
                 raise Denied("Unknown tool")
+            # History cannot authorize a new read or citation when every new
+            # content term was withheld. A fresh public subject can only start
+            # another explicit confirmation, never a replay of the previous read.
+            new_subject = (
+                tool.name == "lookup_then_read"
+                and refs
+                and history
+                and history[-1].get("lookup_request")
+            )
+            if withheld and not matched and not supplied and not new_subject:
+                ambiguous = True
+                tool_context.actions.skip_summarization = True
+                return decline()
             category = "live" if tool.name in entries else "local"
-            if tool.name in {"decline", "clarify", "clarify_reference"}:
+            if tool.name in {"decline", "clarify", "clarify_reference", "lookup_then_read"}:
                 if used:
                     raise Denied("Turn limit reached")
                 used.add("live")
@@ -396,6 +515,10 @@ class Runtime:
                 clarify_reference()
                 tool_context.actions.skip_summarization = True
                 return {"completed": True}  # A callback result bypasses MCP dispatch.
+            if category == "live":
+                credentials[auth] = TurnAccess(
+                    access, bindings, entries[tool.name][0], tuple(answer_fields)
+                )
             return None
 
         def after(tool, args, tool_context, tool_response):
@@ -459,13 +582,24 @@ class Runtime:
                         "chat",
                         {"terms_in_order": terms},
                         (PROMPTS / "chat.txt").read_text(),
-                        tools=[toolset, cite, clarify, clarify_reference, decline],
+                        tools=[
+                            toolset,
+                            cite,
+                            clarify,
+                            clarify_reference,
+                            decline,
+                            *([lookup_then_read] if refs and routes else []),
+                        ],
                         before_model=prepare,
                         after_agent=remember,
                         conversation=conversation,
                         before_tool=before,
                         after_tool=after,
                     )
+                if "confirmation" in result:
+                    if len(self.pending) >= 256:
+                        self.pending.pop(next(iter(self.pending)))
+                    self.pending[viewer] = pending_lookups[0]
             finally:
                 self.headers.pop(conversation[2], None)
                 credentials.pop(auth, None)

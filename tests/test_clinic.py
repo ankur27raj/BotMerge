@@ -82,6 +82,14 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
             terms = packet["terms_in_order"]
             day = next((word for word in terms if word.startswith("2026-")), None)
             history = packet["request_history"]
+            if (
+                outage
+                and not packet["matched_business_terms"]
+                and packet["unmatched_content_terms"]
+                and not day
+            ):
+                # Simulate the model replaying a valid old request on a topic switch.
+                day = "2026-12-14"
             if "repeat" in terms:
                 assert history[-1]["read"]["name"] == "calendar_availability"
                 day = history[-1]["read"]["arguments"]["day"]
@@ -228,6 +236,9 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
             assert receipts[1]["outcome"] == "read_failed"
             assert receipts[1]["read_attempts"] == ["timeout", "timeout"]
             assert "private diagnostics" not in str(receipts)
+            unrelated = ask("Compose a sonnet about dragons")
+            assert unrelated["kind"] == "abstain" and not unrelated["citations"]
+            assert len(reads) == 4
             return
         if standalone:
             assert not packets[-1]["evidence"]

@@ -98,13 +98,25 @@ def analyze(inputs, resolve):
         servers = spec.get("servers", [])
         if len(servers) == 1:
             try:
-                origin, base = location(servers[0]["url"], Origin)
-                if base != "/":
-                    origin = None
+                origin, _ = location(servers[0]["url"], Origin)
             except ValueError:
                 origin = None
         if not origin:
             result["warning"] = NEED_ORIGIN
+    if origin and path != "/":
+        # An explicit URL includes the server base. Match it against the same
+        # approved server the compiler will use, never a second destination.
+        servers = spec.get("servers", [])
+        if len(servers) == 1:
+            server = urlsplit(servers[0].get("url", ""))
+            base = server.path.rstrip("/")
+            if base and f"{server.scheme}://{server.netloc}" == origin.url:
+                if path == base:
+                    path = "/"
+                elif path.startswith(base + "/"):
+                    path = path[len(base) :]
+                else:
+                    raise InputGap("The endpoint must include the declared API base path.")
     if path != "/" and path not in spec["paths"]:
         raise InputGap(
             "The API endpoint path is absent from the specification. Check the path or supply the API origin."

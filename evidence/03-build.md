@@ -300,3 +300,33 @@ Public GETs now have one bounded retry after a timeout, connection failure or HT
 ## Shared runtime pathway design
 
 **19 December 2026.** Recorded the owner’s direction to put available actions and decision rules in a shared template, preserve business-specific data in configuration and let the model select routes at runtime. Reviewed the five-operation mapping cutoff, permitted-term filtering, argument provenance and one-read limit. Documented the [implementation sequence](../docs/IMPLEMENTATION_PLAN.md#runtime-pathway-selection) and cross-domain acceptance cases. Checked documentation links and whitespace. Existing blueprint and reply tests passed 13/13. No executable prompt changes, new runtime capability, external search, inference requests or education evaluation in this checkpoint.
+
+## Runtime pathways
+
+**19 December 2026.** The isolated dashboard used `gemini-3.5-flash-lite` on the billing-disabled project. Synthetic questions and [public URLs only](../docs/MANUAL_ACCEPTANCE.md#test-runtime-pathways) were used. Chrome exercised the Open-Meteo forecast and location search flows. A local HTTP dashboard client exercised Frankfurter. Automated tests recorded actual review decisions and local publications in the isolated database. The manual workspace was not used for these approvals. Public reads traversed the private MCP gateway. No paid provider, new deployment or education data was used.
+
+**Representative completed checks** across the development runs follow. Tokens include provider-reported totals. Chrome milliseconds include the automated confirmation click where needed. Frankfurter times are rounded dashboard client measurements. These are individual samples, not a sustained latency benchmark.
+
+| Request | Observed result | GETs | ms | Tokens |
+|---|---|---:|---:|---:|
+| Temperature in Delhi | Multiple exact names. Asked for clarification without a forecast | 1 | 2200 | 2741 |
+| Temperature in Delhi, India | Sent only Delhi. Matched the country locally, passed 28.65195 and 77.23149, returned 13.1°C | 2 | 2698 | 2444 |
+| What about Bengaluru? | Fresh lookup and forecast at 12.97194 and 77.59369, returned 20.6°C | 2 | 3229 | 2492 |
+| Humidity with coordinates | Direct forecast, 81% | 1 | 1635 | 2376 |
+| Exchange rate from EUR to USD | Called the second review batch operation, returned 1.071 | 1 | 1170 | 1627 |
+| Reverse the pair | Fresh reversed path, returned 0.93367 | 1 | 1490 | 1673 |
+| Currency name for USD | United States Dollar | 1 | 1520 | 1642 |
+| Unrelated creative request following USD | Declined after the dispatch guard | 0 | 770 | 1674 |
+
+All six listed value answers matched their corresponding response fields. All four direct value questions skipped search. The rates were checked against the API payload only. Its date was 20 December while the test host reported 19 December UTC. No independent validation of market freshness was performed. The latest Chrome replay covered all three value turns. The revised out-of-scope guard was retested with the currency-name pair. Earlier observations are retained separately from the latest replays.
+
+**Attempts and failures.** Across development, 54 Gemini attempts reported 93,387 tokens, comprising 10 profile calls (10,595), 18 mapping calls (25,786) and 26 chat calls (57,006). The public gateway observer counted 32 upstream attempts including repeats. No additional model call was needed for confirmation. Documentation fetches are separate. Totals include failed validation, incomplete runs and retries. Raw diagnostic logs stay private.
+
+- A separate public documentation probe for Nager.Date failed the intake status or media check. No operation was called. Two early weather imports lost the primary read when a generated profile described only the lookup. Per-operation evidence restored it. The next attempt lacked a compatible transfer because the destination represented numeric inputs as strings. Explicit reviewed serialization enabled the match.
+- Two currency profile attempts failed evidence checks for a rule link and a condition. API summaries are now marked discovery-only. The later profile succeeded in 1304 ms. Its first mapping batch took 2111 ms. Two second-batch attempts failed field or evidence validation (1897 and 1823 ms). The latter omitted the root array prefix from three exact row fields. Canonicalizing only root-row paths against the approved inventory allowed the retry in 2414 ms. All nine reads reached review in batches of five and four.
+- Two browser automation runs timed out locating the first approval after creation. Reopening the saved drafts completed both reviews. The dashboard now clears stale list entries after creation. The last weather import took 1188, 1307 and 980 ms for profile and mappings respectively (2819 total tokens). Approval and chat were verified on the resumed draft.
+- An unrelated request after currency questions initially triggered a clarification. Another run replayed the previous read and returned the currency name. The dispatch check now rejects a history-only replay when all current content is withheld. The same two-message sequence then returned one live result and a refusal with just one GET.
+
+**Scripted and local checks.** Synthetic inventory tests exercised a root array feeding a versioned API, a late-batch operation, optional field absence, one-shot consent, grant revocation between calls and during final release. Tests also cover ambiguous, conflicting and expired references, private terms, scope changes, protected routes and stale replay. Two earlier presentation tests exposed a missing description in a minimal schema. A safe default restored them. Final browser-enabled regression passed 112/112 in 49.82 s. Ruff check and format, mypy, production web build, synthetic demo and loopback HTTP 200 passed.
+
+**Limits.** Search requires an approved structured public service. The current transfer language and limits are described in the [README](../README.md#public-lookup-and-dependent-reads). A live join was verified in one domain and a scripted join in another. No general web browsing, arbitrary joins or long chains. No guarantee of first-attempt model validity. Freeze remains on hold.

@@ -171,6 +171,13 @@ def iso_date(value):
         return False
 
 
+def canonical_fields(available, requested):
+    """A root array has no named parent. Accept its exact row-relative paths."""
+    if available and all(path.startswith("[].") for path in available):
+        return [key if key.startswith("[].") else "[]." + key for key in requested]
+    return requested
+
+
 def response_fields(spec, schema):
     leaves = {}
     # Inspect shallow fields across sibling groups before spending the budget
@@ -186,7 +193,7 @@ def response_fields(spec, schema):
             leaves[path] = {"type": typ}
         elif depth >= 8 or len(pending) >= remaining:
             continue
-        elif typ == "array" and path and "items" in node:
+        elif typ == "array" and "items" in node:
             pending.append((node["items"], path + "[]", depth + 1))
         elif typ == "object" or "properties" in node:
             for k, v in node.get("properties", {}).items():
@@ -351,8 +358,25 @@ def compile_read(
     spec, origin: Origin, path, item, op, source, *, delegated=None, service=None, public_reads=None
 ):
     hosts = op.get("servers", item.get("servers", spec.get("servers", [])))
-    if hosts and not any(h.get("url", "").rstrip("/") == origin.url.rstrip("/") for h in hosts):
-        raise ValueError("No declared server matches the authorized origin")
+    bases = set()
+    for host in hosts:
+        address = host.get("url", "")
+        url = urlsplit(address)
+        if (
+            f"{url.scheme}://{url.netloc}" == origin.url
+            and not url.query
+            and not url.fragment
+            and re.fullmatch(r"/[a-zA-Z0-9_./~-]*", url.path or "/")
+            and "//" not in url.path
+            and not any(c.isspace() for c in address)
+        ):
+            check_path(url.path or "/")
+            bases.add(url.path.rstrip("/"))
+    if hosts and len(bases) != 1:
+        raise ValueError("No unique declared server matches the authorized origin")
+    base = next(iter(bases), "")
+    if base and (delegated or service or public_reads is not None):
+        raise ValueError("A prefixed path requires an explicit operation policy")
     security = op.get("security", spec.get("security", []))
 
     def managed_header(requirement):
@@ -437,6 +461,15 @@ def compile_read(
                 raise
             continue
         params[name] = {"in": p["in"], "schema": shape, "required": p.get("required", False)}
+        example = p.get("example", raw.get("example", raw.get("default")))
+        if (
+            not binding
+            and not service_auth
+            and isinstance(example, str)
+            and re.fullmatch("[A-Za-z]{2,12}", example)
+            and Draft202012Validator(shape).is_valid(example)
+        ):
+            params[name]["example"] = example
     if {k for k, p in params.items() if p["in"] == "path"} != set(re.findall(r"{([^}]+)}", path)):
         raise ValueError("Path declaration mismatch")
     content = deref(spec, op["responses"]["200"])["content"]
@@ -473,7 +506,10 @@ def compile_read(
     if not leaves:
         raise ValueError("No supported response fields")
     opid = op.get("operationId") or "read_" + hashlib.sha256(path.encode()).hexdigest()[:12]
-    if not IDENT.fullmatch(opid):
+    if not IDENT.fullmatch(opid) or source + "_" + opid in {
+        "lookup_then_read",
+        "clarify_reference",
+    }:
         raise ValueError("Unsupported operation ID")
     inputs = {
         "type": "object",
@@ -488,6 +524,7 @@ def compile_read(
         "source": source,
         "name": source + "_" + opid,
         "path": path,
+        **({"base_path": base} if base else {}),
         "method": "GET",
         "description": str(op.get("summary") or op.get("description") or "")[:500],
         "input_schema": inputs,
@@ -502,11 +539,11 @@ def compile_read(
     }
 
 
-def build_target(config, args):
+def build_target(config, args, *, allow_phrase=False):
     schema = config.get("input_schema", {"type": "object", "additionalProperties": False})
     if not Draft202012Validator(schema).is_valid(args):
         raise ValueError("Invalid arguments")
-    path = config["path"]
+    path = config.get("base_path", "") + config["path"]
     query: dict = {}
     if config.get("selectors"):
         fixed = selector_query(config, config["fields"])
@@ -518,7 +555,13 @@ def build_target(config, args):
         if config["parameters"][k]["schema"].get("format") == "date" and not iso_date(v):
             raise ValueError("Invalid calendar date")
         s = str(v).lower() if isinstance(v, bool) else str(v)
-        if not SEGMENT.fullmatch(s) or s in (".", ".."):
+        phrase = (
+            allow_phrase
+            and config["parameters"][k]["in"] == "query"
+            and len(s) <= 60
+            and re.fullmatch(r"[^\W\d_]+(?:[ -][^\W\d_]+){0,5}", s)
+        )
+        if not (SEGMENT.fullmatch(s) or phrase) or s in (".", ".."):
             raise ValueError("Unsupported parameter value")
         if config["parameters"][k]["in"] == "path":
             path = path.replace("{" + k + "}", quote(s, safe=""))
@@ -530,13 +573,13 @@ def build_target(config, args):
     return path + ("?" + urlencode(query, doseq=True) if query else "")
 
 
-def project(config, payload):
+def project(config, payload, *, optional=()):
     if "response_fields" not in config:
         if not Draft202012Validator(config["schema"]).is_valid(payload):
             raise ValueError("Invalid response")
         return {k: payload[k] for k in config["fields"] if k in payload}
 
-    def read(value, parts, schema):
+    def read(value, parts, schema, missing_ok):
         if not parts:
             if not Draft202012Validator(schema).is_valid(value):
                 raise ValueError("Invalid response field")
@@ -545,12 +588,19 @@ def project(config, payload):
         if head == "[]":
             if not isinstance(value, list) or len(value) > 256:
                 raise ValueError("Array exceeds limit")
-            return [read(v, tail, schema) for v in value]
+            return [read(v, tail, schema, missing_ok) for v in value]
+        if missing_ok and not tail and isinstance(value, dict) and value.get(head) is None:
+            return None
         if not isinstance(value, dict) or head not in value:
             raise ValueError("Missing approved field")
-        return read(value[head], tail, schema)
+        return read(value[head], tail, schema, missing_ok)
 
     return {
-        k: read(payload, k.replace("[]", ".[]").split("."), config["response_fields"][k])
+        k: read(
+            payload,
+            k.replace("[]", ".[]").lstrip(".").split("."),
+            config["response_fields"][k],
+            k in optional,
+        )
         for k in config["fields"]
     }

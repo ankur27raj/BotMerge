@@ -28,6 +28,7 @@ from .contracts import VERBS, inventory, parse_spec, reviewed_projection
 from .discovery import Page, Proposal, approved_config, discover
 from .inference import Generator, Profile, map_candidates, understand
 from .intake import InputGap, analyze, contract_summary, validate_input
+from .pathways import suggestions
 from .policy import Denied, Registry, Scope
 from .transport import Origin, fetch
 
@@ -337,6 +338,8 @@ class Workspace:
         *,
         endpoint: str = "",
         docs_url: str = "",
+        lookup_endpoint: str = "",
+        lookup_docs_url: str = "",
         spec: str = "",
         source_name: str = "api",
     ) -> Scope:
@@ -357,6 +360,11 @@ class Workspace:
         intake = validate_input(self.public_origin, endpoint, docs_url, spec, source_name)
         if intake and (source_name in sources or len(sources) >= 8):
             raise ValueError("Choose a separate source identifier")
+        lookup = validate_input(self.public_origin, lookup_endpoint, lookup_docs_url, "", "lookup")
+        if lookup:
+            if not intake or source_name == "lookup" or "lookup" in sources or len(sources) > 6:
+                raise ValueError("Add a separate primary API for the public lookup")
+            intake["lookup"] = lookup
         if not (website or documents or intake):
             raise ValueError("Add a website, endpoint, documentation link or file")
         from .knowledge import validate_documents
@@ -406,7 +414,7 @@ class Workspace:
                     actor,
                 )
                 sources = [*sources, source_name]
-                intake = {}
+                intake = {"lookup": lookup} if lookup else {}
             db.execute("INSERT INTO bm_scope VALUES (%s,%s)", (tenant, scope.bot))
             db.execute(
                 """INSERT INTO bm_workspace(tenant,bot,name,website,sources,stage,request_id,description,documents,intake)
@@ -516,7 +524,9 @@ class Workspace:
             jobs["website"] = lambda: crawl(site.origin)
         if row["documents"]:
             jobs["documents"] = lambda: read_documents(row["documents"])
-        if row["intake"]:
+        if "lookup" in row["intake"]:
+            jobs["lookup"] = lambda: analyze(row["intake"]["lookup"], self.public_origin)
+        if "source" in row["intake"]:
             jobs["api"] = lambda: analyze(row["intake"], self.public_origin)
         elif site and row["sources"]:
 
@@ -560,15 +570,28 @@ class Workspace:
             raise InputGap(
                 api.get("warning") or "Add readable business content or documented read summaries."
             )
-        if api.get("contract"):
-            row["sources"].append(api["contract"]["name"])
-        row["collected"] = (
-            {"api": {"warning": api["warning"], "contract": api["contract"]}} if api else {}
-        )
+        row["collected"] = {}
+        for key in ("api", "lookup"):
+            if key not in collected:
+                continue
+            item = collected[key]
+            if item["contract"]:
+                row["sources"].append(item["contract"]["name"])
+            if key == "lookup":
+                extra = [*extra, *item.get("summaries", [])]
+            row["collected"][key] = {"warning": item["warning"], "contract": item["contract"]}
         return asdict(combine(row["website"], web, docs, extra))
 
+    @staticmethod
+    def _inline(row, name):
+        for key in ("api", "lookup"):
+            contract = row["collected"].get(key, {}).get("contract")
+            if contract and contract["name"] == name:
+                return contract
+        return None
+
     def _source(self, scope, row, name):
-        contract = row["collected"].get("api", {}).get("contract")
+        contract = self._inline(row, name)
         if contract and name == contract["name"]:
             return Source(self.public_origin(contract["origin"]), "", None, contract["spec"])
         return self.sites_for(scope.tenant)[row["website"]].sources[name]
@@ -591,10 +614,14 @@ class Workspace:
             page["policies"] = policy_links(profile["facts"])
         else:
             pending = [s for s in row["sources"] if s not in mapped]
+            if not pending:
+                pending = [
+                    s for s in row["sources"] if any(p["status"] == "pending" for p in mapped[s])
+                ]
             if pending:
                 name = pending[0]
                 source = self._source(scope, row, name)
-                inline = row["intake"].get("source") == name
+                inline = self._inline(row, name)
                 spec = source.spec or json.loads(
                     fetch(source.origin, source.spec_path, "application/json")
                 )
@@ -611,14 +638,24 @@ class Workspace:
                     else None,
                 )
                 if inline:
-                    allowed_path = row["collected"]["api"]["contract"]["path"]
+                    allowed_path = inline["path"]
                     if allowed_path != "/":
                         options = [p for p in options if p.path == allowed_path]
+                prior = mapped.get(name, [])
+                slots = {
+                    (p["path"], p["method"]): i
+                    for i, p in enumerate(prior)
+                    if p["status"] == "pending"
+                }
+                if prior:
+                    options = [p for p in options if (p.path, p.method) in slots]
+                    if len(options) != len(slots):
+                        raise Conflict("Contract changed. Refresh the source before continuing.")
                 with self.inference(scope) as generator:
                     options = map_candidates(
                         generator, Profile.model_validate(profile), options, spec
                     )
-                mapped[name] = []
+                mapped[name] = prior
                 for i, proposal in enumerate(options):
                     m = proposal.manifest
                     if (
@@ -638,16 +675,18 @@ class Workspace:
                         )
                     if proposal.manifest and source.version:
                         proposal.manifest["source_revision"] = source.version
-                    mapped[name].append(
-                        {
-                            **asdict(proposal),
-                            "id": f"{name}.{i}",
-                            "decision": None,
-                            "inventory": inventory(
-                                spec, proposal.path, proposal.method, proposal.manifest
-                            ),
-                        }
-                    )
+                    if slots:
+                        i = slots[proposal.path, proposal.method]
+                    else:
+                        mapped[name].append({})
+                    mapped[name][i] = {
+                        **asdict(proposal),
+                        "id": f"{name}.{i}",
+                        "decision": None,
+                        "inventory": inventory(
+                            spec, proposal.path, proposal.method, proposal.manifest
+                        ),
+                    }
         stage = (
             "understanding"
             if profile is None
@@ -686,6 +725,7 @@ class Workspace:
         source: str = "",
         clarification: str = "",
         target: int | None = None,
+        routes: list[str] | None = None,
         documents: list | None = None,
     ):
         with self.registry.guard(scope) as db:
@@ -715,7 +755,7 @@ class Workspace:
                 if not (docs or row["website"] or row["intake"]):
                     raise Conflict("Keep at least one source")
                 if row["intake"]:
-                    sources = [s for s in sources if s != row["intake"]["source"]]
+                    sources = [s for s in sources if not self._inline(row, s)]
                 db.execute(
                     """UPDATE bm_workspace SET documents=%s,page=NULL,profile=NULL,collected='{}'
                     WHERE tenant=%s AND bot=%s""",
@@ -727,7 +767,11 @@ class Workspace:
                 if stage != "review":
                     raise Conflict("Review is unavailable at this stage")
                 p = next((p for p in proposals if p["id"] == candidate), None)
-                if not p or p["status"] == "excluded" or decision not in {"approved", "rejected"}:
+                if (
+                    not p
+                    or p["status"] in {"excluded", "pending"}
+                    or decision not in {"approved", "rejected"}
+                ):
                     raise ValueError("Invalid review decision")
                 if decision == "approved" and (not attest or p["status"] != "candidate"):
                     raise ValueError("Only an attested public read can be approved")
@@ -785,6 +829,12 @@ class Workspace:
                     raise Conflict("Complete discovery and review first")
                 if any(p["status"] == "candidate" and not p["decision"] for p in proposals):
                     raise Conflict("Approve or reject every candidate before publishing")
+                available = suggestions(mapped)
+                if routes and (len(routes) > 8 or not set(routes) <= available.keys()):
+                    raise Conflict("Review the current transfer options")
+                approved_routes = {key: available[key] for key in routes or []}
+                if approved_routes:
+                    detail["routes"] = approved_routes
                 existing = {
                     r[0]: (r[1], r[2])
                     for r in db.execute(
@@ -843,6 +893,7 @@ class Workspace:
                                 "prompt": compile_prompt(row["profile"]),
                                 "mapped": mapped,
                                 "grants": grants,
+                                "routes": approved_routes,
                             }
                         ),
                     ),
@@ -917,12 +968,19 @@ class Workspace:
                     or source in sources
                     or not row["website"]
                     or source == row["intake"].get("source")
+                    or source == row["intake"].get("lookup", {}).get("source")
                     or source not in self.sites_for(scope.tenant)[row["website"]].sources
                 ):
                     raise Conflict("Source cannot be added")
                 sources.append(source)
                 stage = "mapping"
                 detail = {"authorized_source": source}
+            elif action == "continue":
+                if stage not in {"review", "published"} or not any(
+                    p["status"] == "pending" for p in proposals
+                ):
+                    raise Conflict("No remaining review batch")
+                stage = "mapping"
             elif action == "retry":
                 if stage != "failed":
                     raise Conflict("Job does not require a retry")

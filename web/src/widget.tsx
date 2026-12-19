@@ -16,12 +16,14 @@ interface AnswerPart {
 }
 
 interface Reply {
+  confirmation?: string;
   parts?: AnswerPart[];
   answer: string;
   kind: "static" | "live" | "combined" | "abstain" | "direct" | "clarify";
   citations: string[];
 }
 type Message = {
+  consent?: {question:string;confirmation:string};
   side: "question" | "reply";
   text: string;
   kind?: Reply["kind"];
@@ -77,18 +79,20 @@ export function Chat({ botId }: { botId: string }) {
   }, [messages, pending]);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const value = question.trim();
+    await send(question.trim());
+  }
+  async function send(value:string, confirmation?:string) {
     if (!value || !token || waiting.current) return;
     const originalIdentity = identity.current;
     waiting.current = true;
     setPending(true);
     setError("");
     setQuestion("");
-    setMessages((old) => [...old, { side: "question", text: value }]);
+    setMessages((old) => [...old, { side: "question", text: confirmation ? "Allow this public lookup" : value }]);
     try {
       const result = await api<Reply>(
         "/v1/widget/" + encodeURIComponent(botId) + "/messages",
-        { question: value },
+        { question: value, confirmation },
         token,
       );
       if (identity.current !== originalIdentity) return;
@@ -97,6 +101,7 @@ export function Chat({ botId }: { botId: string }) {
         {
           side: "reply",
           text: result.answer,
+          consent: result.confirmation ? {question:value, confirmation:result.confirmation} : undefined,
           kind: result.kind,
           citations: result.citations,
           parts: result.parts,
@@ -172,6 +177,10 @@ export function Chat({ botId }: { botId: string }) {
                 </div>
               ))
             ) : <p>{m.text}</p>}
+            {m.consent && i===messages.length-1 && <button disabled={pending}
+              onClick={()=>void send(m.consent!.question,m.consent!.confirmation)}>
+              Allow this public lookup
+            </button>}
           </article>
         ))}
         {!token && !error && <p role="status">Opening chat…</p>}

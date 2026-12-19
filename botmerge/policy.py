@@ -28,6 +28,10 @@ class ViewerAccess:
 class TurnAccess:
     viewer: ViewerAccess
     bindings: dict[UUID, str]
+    expected: UUID | None = None
+    fields: tuple[str, ...] = ()
+    dependencies: tuple[UUID, ...] = ()
+    optional: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -144,13 +148,16 @@ class Registry:
         handoff: Callable[[], None],
         *,
         viewer: ViewerAccess | None = None,
+        dependencies: tuple[UUID, ...] = (),
     ) -> None:
         with self.guard(scope) as db:
-            allowed = db.execute(
-                """SELECT 1 FROM bm_grant WHERE tenant=%s AND bot=%s
-                AND id=%s AND active""",
-                (scope.tenant, scope.bot, grant),
+            required = {grant, *dependencies}
+            row = db.execute(
+                """SELECT count(*) FROM bm_grant WHERE tenant=%s AND bot=%s
+                AND id=ANY(%s) AND active""",
+                (scope.tenant, scope.bot, list(required)),
             ).fetchone()
+            allowed = row and row[0] == len(required)
             if viewer is not None and (
                 viewer.scope != scope
                 or not db.execute(

@@ -10,7 +10,7 @@ from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .contracts import MAX_PROJECTION, deref, selector_query
+from .contracts import MAX_PROJECTION, canonical_fields, deref, selector_query
 from .discovery import Page, Proposal, words
 from .settings import gemini_key
 
@@ -90,6 +90,10 @@ def generation_schema(stage, schema, payload):
     """Ask for explicit empty fields on the wire. Retain older stored JSON defaults."""
     wire = schema.model_json_schema()
     if stage == "profile":
+        if payload.get("discovery_only") and len(payload["discovery_only"]) == len(
+            payload["passages"]
+        ):
+            wire["properties"]["facts"]["maxItems"] = 0
         for obj in [wire, wire["$defs"]["Domain"], wire["$defs"]["Fact"]]:
             obj["required"] = list(obj["properties"])
             for field in obj["properties"].values():
@@ -208,6 +212,13 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
     ids.sort()
     selected = [page.passages[i] for i in ids]
     payload: dict = {"passages": selected}
+    discovery_only = [
+        i
+        for i, original in enumerate(ids)
+        if page.citations and page.citations[original].startswith("API documentation · ")
+    ]
+    if discovery_only:
+        payload["discovery_only"] = discovery_only
     if description:
         payload["owner_description"] = description
     profile = generator.generate("profile", payload, ExtractedProfile)
@@ -226,6 +237,8 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
         ):
             raise ValueError("Unverified terminology")
     for fact in profile.facts:
+        if fact.passage in discovery_only:
+            raise ValueError("Operation documentation cannot establish a business fact")
         if fact.condition and fact.condition not in fact.quote:
             raise ValueError("Unverified condition")
         if fact.rule != -1 and (
@@ -321,8 +334,8 @@ def map_candidates(
             Proposal(
                 p.source,
                 p.path,
-                "excluded",
-                "Outside this profile's bounded review set",
+                "pending",
+                "Awaiting the next review batch",
                 method=p.method,
             )
             if p.path in allowed and p.path not in keep and p.status != "excluded"
@@ -374,20 +387,26 @@ def map_candidates(
 
     packets = [packet(path, p) for path, p in allowed.items()]
     presented = {packet["path"]: packet for packet in packets}
-    selection = generator.generate(
-        "mapping",
-        {
-            **profile.model_dump(include={"domain", "terminology", "journeys"}),
-            "operations": packets,
-        },
-        Mappings,
-    )
+    context = profile.model_dump(include={"domain", "terminology", "journeys"})
+    # A compact profile can omit a service. Keep the operation's own documented task
+    # as a separate evidence option for that public read only.
+    for path, proposal in allowed.items():
+        config = proposal.manifest or {}
+        if (
+            presented[path]["fixed_projection"]
+            and config.get("description", "").strip()
+            and not config.get("delegated")
+            and not config.get("service")
+        ):
+            presented[path]["documented_journey"] = len(context["journeys"])
+            context["journeys"].append({"task": config["description"][:320], "operation": path})
+    selection = generator.generate("mapping", {**context, "operations": packets}, Mappings)
     choices = {m.path: m for m in selection.operations}
     if len(choices) != len(selection.operations) or choices.keys() != allowed.keys():
         raise ValueError("Mapping must identify each supplied operation exactly once")
     result = []
     for p in proposals:
-        if p.status == "excluded":
+        if p.status in {"excluded", "pending"}:
             result.append(p)
             continue
         m = choices[p.path]
@@ -397,11 +416,16 @@ def map_candidates(
             raise ValueError("Clarification requires a question for the owner")
         manifest = None
         if m.status == "candidate":
+            available = presented[p.path]["response_fields"]
+            evidence_fields = canonical_fields(available, m.fields)
             if (
                 not p.manifest
-                or not 0 <= m.journey < len(profile.journeys)
+                or not (
+                    0 <= m.journey < len(profile.journeys)
+                    or m.journey == presented[p.path].get("documented_journey")
+                )
                 or not m.fields
-                or not set(m.fields) <= set(presented[p.path]["response_fields"])
+                or not set(evidence_fields) <= set(available)
             ):
                 raise ValueError(
                     "Unsupported field, selection outside bounds or invalid evidence reference"
@@ -411,13 +435,15 @@ def map_candidates(
                 "proposed_fields": (
                     presented[p.path]["response_fields"]
                     if presented[p.path]["fixed_projection"]
-                    else list(dict.fromkeys(m.fields))
+                    else list(dict.fromkeys(evidence_fields))
                 ),
-                "journey": m.journey,
+                "journey": m.journey if m.journey < len(profile.journeys) else None,
             }
             if manifest.get("selectors"):
                 manifest["fixed_query"] = selector_query(manifest, manifest["proposed_fields"])
-            use_when = m.use_when.strip().rstrip(".") or profile.journeys[m.journey].task
+            use_when = (
+                m.use_when.strip().rstrip(".") or context["journeys"][m.journey]["task"][:200]
+            )
             avoid_when = m.avoid_when.strip().rstrip(".") or "Unrelated requests or state changes"
             manifest["usage"] = {"use_when": use_when, "avoid_when": avoid_when}
             manifest["description"] = (
@@ -429,19 +455,11 @@ def map_candidates(
                     " Returns " + ", ".join(manifest["proposed_fields"]) + "."
                 )
             if "parameters" in manifest:
-                params = manifest["parameters"]
-                # The contract always retains required inputs even when a proposal
-                # redundantly lists them as optional. Never expand the argument set.
+                # Suggestions explain the journey. Keep the full supported input inventory for review.
                 extras = set(m.optional_inputs) - set(presented[p.path]["required_inputs"])
                 if not extras <= set(presented[p.path]["optional_inputs"]):
                     raise ValueError("Unknown optional input")
-                manifest["parameters"] = {
-                    k: v for k, v in params.items() if v["required"] or k in extras
-                }
-                manifest["input_schema"] = {
-                    **manifest["input_schema"],
-                    "properties": {k: v["schema"] for k, v in manifest["parameters"].items()},
-                }
+                manifest["suggested_inputs"] = sorted(extras)
 
         result.append(Proposal(p.source, p.path, m.status, m.reason, manifest))
     return result

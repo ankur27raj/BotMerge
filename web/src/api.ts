@@ -55,6 +55,11 @@ export interface Detail extends Summary {
     gaps: string[];
   } | null;
   proposals: Proposal[];
+  routes?: Record<string, {
+    lookup: string; target: string; input: string; match: string;
+    qualifiers?: string[]; transfer: Record<string,string>; types: Record<string,string>;
+    from_origin: string; to_origin: string;
+  }>;
   versions?: number[];
   published_revision?: number;
   active_tools?: {name:string;id:string}[];

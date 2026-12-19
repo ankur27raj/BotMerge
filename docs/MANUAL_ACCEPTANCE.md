@@ -12,6 +12,23 @@ npm --prefix web run build
 
 Open the [owner dashboard](http://127.0.0.1:8790/). It opens directly to **Your bots**. Everyone who can reach this loopback dashboard can manage the same workspace. Keep it local. Start with `--require-password` to restore sign-in. The clinic and dashboard use local ports 8790–8793.
 
+## Test runtime pathways
+
+Use [New bot](http://127.0.0.1:8790/#new) with a fresh bot. Leave the website and uploads empty. The manual workspace is separate from the isolated test bots. Existing publications have no lookup permission.
+
+| Input | Weather and public lookup | Currency |
+|---|---|---|
+| API endpoint | `https://api.open-meteo.com/v1/forecast` | Leave empty |
+| API documentation URL | `https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml` | `https://api.frankfurter.dev/v2/openapi.json` |
+| Public lookup API → Lookup endpoint | `https://geocoding-api.open-meteo.com/v1/search` | Leave empty |
+| Lookup documentation URL | `https://raw.githubusercontent.com/open-meteo/geocoding-api/main/openapi/geocoding.yml` | Leave empty |
+
+1. Choose **Create bot** and open the bot on Home. If a provider or validation failure interrupts discovery, **Retry onboarding** resumes the failed stage.
+2. For weather, review the forecast and search GETs. Check that the search includes name, country, latitude and longitude. Approve both if appropriate. Under **Optional public lookup**, verify the two coordinate transfers and their units, then enable the checkbox. Publish locally and open **Preview chat**.
+3. Ask “What is the temperature in Delhi?” and confirm the public search only if the displayed term is appropriate. Multiple exact matches should prompt clarification. Ask “What is the temperature in Delhi, India?” and confirm. Only the name goes to search. Expect one temperature and both API sources. Try “What about Bengaluru?” to test a changed subject. “What is the humidity at latitude 28.61 and longitude 77.20?” should skip search entirely.
+4. For currency, choose **Review next batch** until the rate pair and single currency reads are available. Review and approve the GETs for `/v2/rate/{base}/{quote}` and `/v2/currency/{code}`. Reject other candidates for this check. Publish locally and open **Preview chat**.
+5. Ask “What is the exchange rate from EUR to USD?”, “What about USD to EUR?” and “What is the currency name for USD?” Expect two separately fetched rates and the currency name. “Write a poem about giraffes” should be declined without a live read. Values change over time.
+
 ## Try the two-page dashboard
 
 On [Your bots](http://127.0.0.1:8790/#list), select [New bot](http://127.0.0.1:8790/#new). Submit the empty form, then try an invalid link. Both should show an error. Enter a main website address such as `www.example.com` to use HTTPS automatically. Bot names are optional. Each supplied source must pass the form checks.

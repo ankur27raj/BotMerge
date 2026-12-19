@@ -107,6 +107,16 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             if not entry:
                 raise Denied()
             grant, cfg = entry
+            turn = request.state.turn
+            dependencies = turn.dependencies if turn else ()
+            if turn and turn.expected and grant != turn.expected:
+                raise Denied("Grant changed")
+            if dependencies and (
+                grant not in dependencies or cfg.get("delegated") or cfg.get("service")
+            ):
+                raise Denied("Expected public operation")
+            if turn and turn.fields and not set(turn.fields) <= set(cfg["fields"]):
+                raise Denied("Field not approved")
             if cfg.get("method", "GET") != "GET":
                 raise Denied()
             origin = origins[scope, cfg["source"]]
@@ -124,10 +134,12 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             binding = request.state.bindings.get(grant) if delegated else None
             if delegated and binding != registry.broker.binding(viewer, grant):
                 raise Denied("Host binding changed before dispatch")
-            target = build_target(cfg, arguments)
+            target = build_target(
+                cfg, arguments, allow_phrase=bool(dependencies and grant == dependencies[0])
+            )
 
             def admit(send):
-                registry.admit(scope, grant, send, viewer=viewer)
+                registry.admit(scope, grant, send, viewer=viewer, dependencies=dependencies)
 
             service = cfg.get("service")
             token = None
@@ -166,7 +178,9 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
                 token = registry.services.token(service, origin, admit, rejected=token)
                 data = read()
             payload = json.loads(data)
-            filtered = project(cfg, payload)
+            if turn and turn.fields and not delegated and not service:
+                cfg = {**cfg, "fields": list(turn.fields)}
+            filtered = project(cfg, payload, optional=turn.optional if dependencies else ())
             if token is not None and token in json.dumps(filtered):
                 raise Denied("Credential-bearing response")
             if delegated and registry.broker.credential(viewer, grant, binding) in json.dumps(
@@ -210,6 +224,7 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             scope.setdefault("state", {}).update(
                 bot_scope=viewer.scope if viewer else owner_scope,
                 viewer_access=viewer,
+                turn=turn,
                 bindings=turn.bindings if turn else {},
             )
             await manager.handle_request(scope, receive, send)

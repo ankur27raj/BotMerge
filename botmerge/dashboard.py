@@ -22,6 +22,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from .chat import answer
 from .contracts import MAX_PROJECTION
+from .pathways import ChainRelease, suggestions
 from .policy import DelegatedRelease, Denied, Scope, ViewerAccess
 from .transport import LiveReadError
 from .workspace import Conflict, Missing, RateLimited, Workspace
@@ -60,6 +61,8 @@ class Create(Input):
     website: str = Field(default="", max_length=300)
     endpoint: str = Field(default="", max_length=500)
     docs_url: str = Field(default="", max_length=500)
+    lookup_endpoint: str = Field(default="", max_length=500)
+    lookup_docs_url: str = Field(default="", max_length=500)
     spec: str = Field(default="", max_length=1048576)
     source_name: str = Field(default="api", max_length=32)
     sources: list[str] = Field(default_factory=list, max_length=8)
@@ -69,6 +72,10 @@ class Create(Input):
 
 class Revision(Input):
     revision: int = Field(ge=1)
+
+
+class Publication(Revision):
+    routes: list[str] = Field(default_factory=list, max_length=8)
 
 
 class Rollback(Revision):
@@ -115,6 +122,7 @@ class HostCallback(Input):
 
 
 class Message(Input):
+    confirmation: str = Field(default="", max_length=64)
     question: str = Field(min_length=1, max_length=500)
 
 
@@ -190,7 +198,15 @@ class PublishedAnswer(JSONResponse):
                 (ctx.tenant, ctx.bot, self.revision, self.session),
             )
             allowed = bool(await current.fetchone())
-            if allowed and self.grant:
+            if allowed and isinstance(self.grant, ChainRelease):
+                current = await db.execute(
+                    """SELECT count(*) FROM bm_grant WHERE tenant=%s AND bot=%s AND id=ANY(%s)
+                    AND active AND NOT config ? 'delegated' AND NOT config ? 'service'""",
+                    (ctx.tenant, ctx.bot, [self.grant.lookup, self.grant.target]),
+                )
+                count = await current.fetchone()
+                allowed = bool(count and count[0] == 2)
+            elif allowed and self.grant:
                 dependency = self.grant if isinstance(self.grant, DelegatedRelease) else None
                 grant_id = dependency.grant if dependency else self.grant
                 current = await db.execute(
@@ -367,7 +383,7 @@ def make_dashboard(
         for src, items in r["mapped"].items():
             for p in items:
                 m = p["manifest"] or {}
-                evidence = ""
+                evidence = m.get("operation_summary", "")
                 if m.get("journey") is not None:
                     evidence = r["profile"]["journeys"][m["journey"]]["quote"]
                 review = None
@@ -390,7 +406,7 @@ def make_dashboard(
                         "id": p["id"],
                         "source": src,
                         "origin": m.get("origin"),
-                        "path": p["path"],
+                        "path": m.get("base_path", "") + p["path"],
                         "status": p["status"],
                         "decision": p["decision"],
                         "clarification": p.get("clarification", ""),
@@ -415,7 +431,12 @@ def make_dashboard(
             "name": r["name"],
             "website": r["website"],
             "sources": r["sources"],
-            "source_warning": r["collected"].get("api", {}).get("warning", ""),
+            "routes": suggestions(r["mapped"]) if r["stage"] == "review" else {},
+            "source_warning": " ".join(
+                filter(
+                    None, (r["collected"].get(k, {}).get("warning", "") for k in ("api", "lookup"))
+                )
+            ),
             "documents": [doc["name"] for doc in r["documents"]],
             "stage": r["stage"],
             "revision": r["revision"],
@@ -469,6 +490,8 @@ def make_dashboard(
                 [doc.model_dump() for doc in body.documents],
                 endpoint=body.endpoint,
                 docs_url=body.docs_url,
+                lookup_endpoint=body.lookup_endpoint,
+                lookup_docs_url=body.lookup_docs_url,
                 spec=body.spec,
                 source_name=body.source_name,
             )
@@ -555,12 +578,12 @@ def make_dashboard(
     @app.post("/v1/bots/{bot}/{action}")
     def change(
         bot: UUID,
-        action: Literal["retry", "publish", "unpublish"],
-        body: Revision,
+        action: Literal["retry", "continue", "publish", "unpublish"],
+        body: Publication,
         user=require_owner,
     ):
         scope = Scope(user["tenant"], bot)
-        workspace.change(scope, body.revision, user["name"], action)
+        workspace.change(scope, body.revision, user["name"], action, routes=body.routes)
         return detail(scope)
 
     @app.post("/v1/widget/{bot}/sessions")
@@ -675,6 +698,7 @@ def make_dashboard(
                     credentials,
                     origins,
                     workspace.digest(token).hex(),
+                    **({"confirmation": body.confirmation} if body.confirmation else {}),
                 )
                 return PublishedAnswer(data, workspace, scope, revision, grant, token)
         except LiveReadError:
