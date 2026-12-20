@@ -75,6 +75,7 @@ class Revision(Input):
 
 
 class Publication(Revision):
+    dynamic_reads: bool = False
     routes: list[str] = Field(default_factory=list, max_length=8)
 
 
@@ -202,10 +203,10 @@ class PublishedAnswer(JSONResponse):
                 current = await db.execute(
                     """SELECT count(*) FROM bm_grant WHERE tenant=%s AND bot=%s AND id=ANY(%s)
                     AND active AND NOT config ? 'delegated' AND NOT config ? 'service'""",
-                    (ctx.tenant, ctx.bot, [self.grant.lookup, self.grant.target]),
+                    (ctx.tenant, ctx.bot, list(self.grant.grants)),
                 )
                 count = await current.fetchone()
-                allowed = bool(count and count[0] == 2)
+                allowed = bool(count and count[0] and count[0] == len(self.grant.grants))
             elif allowed and self.grant:
                 dependency = self.grant if isinstance(self.grant, DelegatedRelease) else None
                 grant_id = dependency.grant if dependency else self.grant
@@ -420,6 +421,11 @@ def make_dashboard(
                         or m.get("description")
                         or p.get("inventory", {}).get("description", ""),
                         "delegated": bool(m.get("delegated")),
+                        "chainable": bool(
+                            m.get("response_fields")
+                            and not m.get("delegated")
+                            and not m.get("service")
+                        ),
                         "inputs": p.get("inventory", {}).get("inputs", []),
                         "auth": p.get("inventory", {}).get("auth", []),
                         "method": p["method"],
@@ -583,7 +589,14 @@ def make_dashboard(
         user=require_owner,
     ):
         scope = Scope(user["tenant"], bot)
-        workspace.change(scope, body.revision, user["name"], action, routes=body.routes)
+        workspace.change(
+            scope,
+            body.revision,
+            user["name"],
+            action,
+            routes=body.routes,
+            dynamic_reads=body.dynamic_reads,
+        )
         return detail(scope)
 
     @app.post("/v1/widget/{bot}/sessions")

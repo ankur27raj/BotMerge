@@ -69,9 +69,11 @@ BotMerge supports optional OpenAPI `form` query arrays of enumerated strings. It
 
 ## Public lookup and dependent reads
 
-Use the [URL-only walkthrough](docs/MANUAL_ACCEPTANCE.md#test-runtime-pathways) to test two unrelated services. An optional lookup OpenAPI source can supply missing inputs for another approved public GET. Approve both operations, inspect the proposed transfer and verify its meaning and units. Transfers default to off and require fresh approval when publishing a new revision. Existing grants gain no new transfer permissions.
+Use the [URL-only walkthrough](docs/MANUAL_ACCEPTANCE.md#test-shared-search) to try shared search without registering a lookup API. After reviewing the bot's public GETs, enable **Allow web search and chaining** when publishing locally. The setting defaults to off for each publication. Existing bots need a fresh review to gain this permission. A custom lookup API and its separately reviewed transfer are still available.
 
-The model chooses direct reads, knowledge, clarification, refusal or a listed lookup plan. One confirmed search may feed one target. The server keeps unknown names local until the visitor accepts disclosure to the named provider. A comma-separated qualifier is checked locally against approved string fields. Only a single exact match can supply arguments. Each call uses the private MCP gateway and rechecks both grants. References expire after two minutes, on another question or on restart. There is no general browser or paid search fallback.
+ADK chooses direct reads, knowledge, clarification, refusal or a short plan. A plan can combine up to four steps, including at most two searches and three distinct approved public reads. The visitor reviews the public terms, destinations and field transfers before any plan runs. Permission is single-use and expires after two minutes, another question or restart. The private MCP gateway rechecks the viewer, publication and grants at dispatch. Protected and service-authenticated reads cannot participate.
+
+Shared search uses English Wikipedia to identify an article and Wikidata to verify a [supported structured value](config/public_search.json). The bot cannot browse arbitrary sites or use search as the final business answer. Missing, ambiguous or conflicting evidence prompts clarification. There is no paid fallback.
 
 The first supported join uses one required string query, a corresponding label in an array of records, and matching field names for all required target inputs. Case, hyphens and underscores may differ. Safe numeric widening and number-to-string serialization are shown for review. Arbitrary transformations, general text search and protected chains are unavailable.
 

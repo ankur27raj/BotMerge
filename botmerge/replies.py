@@ -77,7 +77,15 @@ def select_fields(config, requested):
         or not all(isinstance(key, str) for key in requested)
     ):
         return []
-    fields = canonical_fields(allowed, requested)
+    fields = list(canonical_fields(allowed, requested))
+    # A bare leaf must identify exactly one path across the entire contract,
+    # including unapproved columns. Approval is still checked on the resolved path.
+    paths = config.get("response_fields", {})
+    for i, key in enumerate(fields):
+        if key not in paths and "." not in key:
+            candidates = [path for path in paths if path.endswith("." + key)]
+            if len(candidates) == 1 and "[]" not in candidates[0]:
+                fields[i] = candidates[0]
     if len(set(fields)) != len(fields) or not set(fields) <= set(allowed):
         return []
     return list(fields)
@@ -98,7 +106,11 @@ def focus_fields(config, requested, *, previous, arguments, matched, withheld, t
     # A longer list is appropriate when the question identifies multiple
     # properties. Shared group names alone do not count as individual requests.
     named = [f for f in fields if words(f.rsplit(".", 1)[-1]) & subjects]
-    return named if len(named) > 3 else fields[:3]
+    # Prefer an explicitly requested scalar to incidental details in child collections.
+    direct = [f for f in named if "[]" not in f]
+    if direct and not any(words(f.partition("[]")[0]) & subjects for f in named if "[]" in f):
+        return direct
+    return named or fields[:3]
 
 
 def _label(name):

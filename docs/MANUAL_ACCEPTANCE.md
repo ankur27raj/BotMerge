@@ -12,6 +12,32 @@ npm --prefix web run build
 
 Open the [owner dashboard](http://127.0.0.1:8790/). It opens directly to **Your bots**. Everyone who can reach this loopback dashboard can manage the same workspace. Keep it local. Start with `--require-password` to restore sign-in. The clinic and dashboard use local ports 8790–8793.
 
+## Test shared search
+
+Open [New bot](http://127.0.0.1:8790/#new). Use one column per bot. Leave **Custom lookup API**, website and uploads blank. Use public test inputs only.
+
+| Input | Weather | Currency |
+|---|---|---|
+| API endpoint | `https://api.open-meteo.com/v1/forecast` | Leave empty |
+| API documentation URL | `https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml` | `https://api.frankfurter.dev/v2/openapi.json` |
+
+1. Choose **Create bot** and open it on Home. For an existing forecast-only bot use **Refresh knowledge** and review the new draft. For this test use a bot without a custom lookup.
+2. Review the proposed GETs and fields. For weather approve the forecast with temperature and relative humidity. For currency use **Review next batch** if necessary and approve `/v2/rate/{base}/{quote}` with rate and `/v2/currency/{code}` with name. Reject the other candidates for this test.
+3. Under **Resolve missing inputs**, check **Allow web search and chaining** after verifying the listed public destinations. Choose **Publish chatbot** or **Publish changes** locally and open **Preview chat**.
+4. Ask the questions below in order. When prompted, inspect the terms and transfers before clicking **Allow this public lookup**. Until you confirm, no search or dependent read should occur. A changed name requires fresh confirmation. A complete direct request should skip search.
+5. For a negative check, ask for an unknown invented subject. Expect clarification if the result is missing or ambiguous. If a plan is invalid, try supplying the exact arguments. Never approve unfamiliar terms. Allow a minute between groups of questions if rate limited.
+
+| Question | Expected behavior |
+|---|---|
+| What is the temperature in Delhi, India? | Check the qualifier locally, obtain coordinates, then show one temperature from the forecast. |
+| What about Bengaluru? | Resolve the new subject and fetch the same measurement again. |
+| What is the humidity at latitude 28.61 and longitude 77.20? | Direct read with humidity only. |
+| What is the exchange rate from Euro to Japanese yen? | Resolve both names independently, then fetch the EUR/JPY rate. |
+| What is the exchange rate from Japanese yen to USD? | Resolve the first input only and preserve USD. |
+| What is the exchange rate from USD to EUR? | Fetch the rate directly. |
+
+Search coverage is limited to exact English Wikipedia matches with verified Wikidata attributes. Responses can vary with source availability and model planning. Search results cannot supply the final answer. No lookup credentials are required.
+
 ## Test runtime pathways
 
 Use [New bot](http://127.0.0.1:8790/#new) with a fresh bot. Leave the website and uploads empty. The manual workspace is separate from the isolated test bots. Existing publications have no lookup permission.
@@ -20,7 +46,7 @@ Use [New bot](http://127.0.0.1:8790/#new) with a fresh bot. Leave the website an
 |---|---|---|
 | API endpoint | `https://api.open-meteo.com/v1/forecast` | Leave empty |
 | API documentation URL | `https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml` | `https://api.frankfurter.dev/v2/openapi.json` |
-| Public lookup API → Lookup endpoint | `https://geocoding-api.open-meteo.com/v1/search` | Leave empty |
+| Custom lookup API → Lookup endpoint | `https://geocoding-api.open-meteo.com/v1/search` | Leave empty |
 | Lookup documentation URL | `https://raw.githubusercontent.com/open-meteo/geocoding-api/main/openapi/geocoding.yml` | Leave empty |
 
 1. Choose **Create bot** and open the bot on Home. If a provider or validation failure interrupts discovery, **Retry onboarding** resumes the failed stage.

@@ -355,6 +355,7 @@ function BotView({
   expired: () => void;
 }) {
   const [bot, setBot] = useState<Detail>();
+  const [dynamicRevision, enableDynamic] = useState<number>();
   const [transfers,setTransfers]=useState<{revision:number;keys:string[]}>({revision:0,keys:[]});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -533,6 +534,19 @@ function BotView({
                 {remaining === 1 ? "candidate" : "candidates"} to publish.
               </p>
             )}
+            {canReview && remaining === 0 && bot.proposals.some(p => p.chainable && p.decision === "approved") && (
+              <div>
+                <h3>Resolve missing inputs</h3>
+                <label className="check">
+                  <input type="checkbox" disabled={busy} checked={dynamicRevision === bot.revision}
+                    onChange={e => enableDynamic(e.target.checked ? bot.revision : undefined)} />
+                  Allow web search and chaining across the approved public reads below.
+                </label>
+                <p className="help">Visitors confirm the search terms and transfers. Wikipedia and Wikidata can supply public facts. Only approved public fields can feed another read.</p>
+                <ul>{bot.proposals.filter(p => p.chainable && p.decision === "approved").map(p =>
+                  <li key={p.id}>{p.origin}{p.path}</li>)}</ul>
+              </div>
+            )}
             {canReview && Object.entries(bot.routes ?? {}).map(([key,r])=>(
               <div key={key}>
                 <h3>Optional public lookup</h3>
@@ -549,7 +563,7 @@ function BotView({
               <button
                 disabled={busy || remaining > 0}
                 onClick={() =>
-                  void mutate("/publish", { revision: bot.revision, routes })
+                  void mutate("/publish", { revision: bot.revision, routes, dynamic_reads: dynamicRevision === bot.revision })
                 }
               >
                 {bot.published ? "Publish changes" : "Publish chatbot"}

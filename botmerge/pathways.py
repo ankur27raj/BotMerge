@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpx
@@ -17,11 +18,13 @@ from .policy import Denied, TurnAccess, ViewerAccess
 from .replies import render_live, select_fields
 from .transport import LiveReadError
 
+if TYPE_CHECKING:
+    from .planning import Plan
+
 
 @dataclass(frozen=True)
 class ChainRelease:
-    lookup: UUID
-    target: UUID
+    grants: tuple[UUID, ...]
 
 
 def _public(config):
@@ -157,6 +160,7 @@ class Pending:
     reference: str
     fields: list[str]
     expires: float
+    plan: "Plan | None" = None
 
     def verify(self, access, digest, token):
         if (
@@ -188,16 +192,28 @@ def resolve(route, term, data, qualifier=""):
 
 
 async def _read(
-    url, credentials, access, dependencies, name, expected, fields, args, attempts, optional=()
+    url,
+    credentials,
+    access,
+    dependencies,
+    name,
+    expected,
+    fields,
+    args,
+    attempts,
+    optional=(),
+    *,
+    search=None,
+    dynamic=False,
 ):
     auth = "Bearer " + secrets.token_urlsafe(32)
     credentials[auth] = TurnAccess(
-        access, {}, expected, tuple(fields), dependencies, tuple(optional)
+        access, {}, expected, tuple(fields), dependencies, tuple(optional), search, dynamic
     )
     try:
         async with (
             httpx.AsyncClient(
-                headers={"Authorization": auth}, trust_env=False, timeout=6
+                headers={"Authorization": auth}, trust_env=False, timeout=9 if search else 6
             ) as client,
             streamable_http_client(url, http_client=client) as (reader, writer, _),
             ClientSession(reader, writer) as session,
@@ -212,7 +228,9 @@ async def _read(
         raise Denied("API authorization denied")
     if reply.isError or not result:
         raise LiveReadError()
-    if result["grant"] != str(expected) or set(result["data"]) != set(fields):
+    if result["grant"] != str(expected) or (
+        not (search and not result["data"]) and set(result["data"]) != set(fields)
+    ):
         raise Denied("Grant changed")
     return result
 
@@ -237,7 +255,7 @@ async def execute(route, term, fields, entries, access, url, credentials, attemp
     if not set(required) <= set(src["fields"]):
         raise Denied("Unapproved lookup fields")
     dependencies = (first, last)
-    release = ChainRelease(first, last)
+    release = ChainRelease(dependencies)
     async with asyncio.timeout(12):
         lookup = await _read(
             url,

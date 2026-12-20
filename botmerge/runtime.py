@@ -16,7 +16,7 @@ from google.genai import types
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import URL
 
-from . import pathways
+from . import pathways, planning, public_search
 from .contracts import iso_date
 from .discovery import words
 from .inference import PROMPTS
@@ -222,6 +222,7 @@ class Runtime:
             if not cfg.get("delegated") or grant in bindings
         }
         routes = pathways.active_routes(publication["snapshot"], entries)
+        dynamic = planning.catalog(publication["snapshot"], entries)
         selected, conflicts = knowledge_selection(page, question)
         query_words = words(question)
         vocabulary = {w for w in query_words if w in (page.index or {})}
@@ -233,7 +234,7 @@ class Runtime:
         )
         # A unique prefix of a published term can convey the visitor's abbreviated
         # intent without disclosing other unknown text or choosing a route.
-        if routes:
+        if routes or dynamic:
             vocabulary |= {
                 word
                 for word in query_words
@@ -269,18 +270,66 @@ class Runtime:
         withheld = len(query_words - set(keywords) - _SYNTAX)
         refs = (
             pathways.references(question, vocabulary | _SYNTAX | {v.casefold() for v in supplied})
-            if routes
+            if routes or dynamic
             else {}
         )
+        inputs = {f"arg{i}": value for i, value in enumerate(sorted(supplied), 1)}
         if confirmation:
             async with self.turn(viewer):
                 pending = self.pending.pop(viewer, None)
                 if pending is None:
                     raise Denied("No current lookup")
                 key, ref, fields = pending.verify(access, workspace.digest(question), confirmation)
+                attempts: list[str] = []
+                if pending.plan:
+                    plan = planning.validate(pending.plan.steps, dynamic, refs, inputs)
+                    if plan != pending.plan:
+                        raise Denied("Plan changed")
+                    started = time.monotonic()
+                    outcome = "denied"
+                    try:
+                        reply, release = await planning.execute(
+                            plan, dynamic, refs, inputs, access, url, credentials, attempts
+                        )
+                        outcome = "completed"
+                        return reply, revision, release
+                    except (LiveReadError, TimeoutError, ValueError, ExceptionGroup):
+                        outcome = "unverified"
+                        missing = list(
+                            dict.fromkeys(
+                                k
+                                for step in plan.steps
+                                if step.tool in dynamic
+                                for k in dynamic[step.tool][1]["input_schema"]["required"]
+                            )
+                        )
+                        detail = (
+                            " Please provide " + " and ".join(missing) + " directly."
+                            if missing
+                            else " Please clarify the request."
+                        )
+                        result.update(
+                            kind="clarify",
+                            answer="I couldn’t verify a unique result for this request." + detail,
+                        )
+                        return result, revision, pathways.ChainRelease(plan.dependencies)
+                    finally:
+                        with workspace.connect() as db:
+                            workspace.event(
+                                db,
+                                scope,
+                                revision,
+                                "widget",
+                                "public_plan",
+                                {
+                                    "steps": len(plan.steps),
+                                    "outcome": outcome,
+                                    "attempts": attempts,
+                                    "latency_ms": round((time.monotonic() - started) * 1000),
+                                },
+                            )
                 if key not in routes or ref not in refs:
                     raise Denied("Lookup unavailable")
-                attempts: list[str] = []
                 try:
                     reply, release = await pathways.execute(
                         routes[key],
@@ -336,8 +385,39 @@ class Runtime:
                     for i in selected
                 ],
             }
-            if routes and refs:
+            if dynamic:
+                indirect = planning.declare(llm_request, dynamic, refs, inputs, history, matched)
+                packet["public_plan"] = {
+                    "tools": {
+                        k: {
+                            **(
+                                {
+                                    "description": v[1].get("operation_summary")
+                                    or v[1]["description"],
+                                    "answer_fields": planning.answer_choices(v[1], matched),
+                                }
+                                if k in indirect
+                                else {}
+                            ),
+                            "required_inputs": v[1]["input_schema"]["required"],
+                            "input_examples": {
+                                param: rule["example"]
+                                for param, rule in v[1]["parameters"].items()
+                                if rule["required"] and rule.get("example")
+                            },
+                        }
+                        for k, v in dynamic.items()
+                    },
+                    "supplied": inputs,
+                    "search_fields": {
+                        k: v.get("unit", "code") for k, v in public_search.FIELDS.items()
+                    }
+                    if refs
+                    else {},
+                }
+            if refs:
                 packet["public_references"] = list(refs)
+            if routes and refs:
                 packet["lookup_routes"] = {
                     key: {k: route[k] for k in ("lookup", "target", "input", "transfer")}
                     for key, route in routes.items()
@@ -382,6 +462,54 @@ class Runtime:
 
         pending_lookups: list[pathways.Pending] = []
 
+        def plan_reads(steps: list[planning.Step]) -> dict:
+            """Plan 2-4 ordered public reads, with web_search only for missing inputs.
+            Each step has tool, inputs (parameter=source bindings), and fields (exact names).
+            Only reference public_references, supplied IDs or earlier step fields.
+            """
+            nonlocal grant
+            try:
+                plan = planning.prepare(steps, dynamic, refs, inputs, matched, withheld, terms)
+            except (Denied, ValueError, TypeError):
+                result.update(
+                    kind="clarify",
+                    answer="I couldn’t verify how to resolve the inputs. Please provide them directly.",
+                )
+                return {"completed": True}
+            grant = pathways.ChainRelease(plan.dependencies)
+            last = plan.steps[-1]
+            record["lookup_request"] = {"target": last.tool, "fields": last.fields}
+            token = secrets.token_urlsafe(32)
+            pending_lookups.append(
+                pathways.Pending(
+                    token,
+                    access,
+                    workspace.digest(question),
+                    route="",
+                    reference="",
+                    fields=[],
+                    expires=time.monotonic() + 120,
+                    plan=plan,
+                )
+            )
+            result.update(
+                kind="clarify",
+                answer="May I use these public sources? "
+                + plan.disclosure
+                + " Only confirm if these inputs are public.",
+                confirmation=token,
+            )
+            return {"completed": True}
+
+        def web_search_then_read(
+            target: str, bindings: list[str], answer_fields: list[str]
+        ) -> dict:
+            """Search to fill required inputs for a named subject. Pick one binding per input.
+            Use parameter=ref1.search_field for missing inputs, parameter=arg1 for a supplied value.
+            answer_fields must answer the visitor question. Never return search inputs as answers.
+            """
+            return plan_reads(planning.expand(target, bindings, answer_fields))
+
         def lookup_then_read(route_id: str, reference: str, answer_fields: list[str]) -> dict:
             """Resolve one public reference via a listed lookup route and read the target.
             Use the route ID, an opaque reference from this turn and only target answer fields.
@@ -404,7 +532,9 @@ class Runtime:
                 result.update(kind="clarify", answer="Which detail would you like me to look up?")
                 return {"completed": True}
             term = refs[reference][2]
-            grant = pathways.ChainRelease(entries[route["lookup"]][0], entries[route["target"]][0])
+            grant = pathways.ChainRelease(
+                (entries[route["lookup"]][0], entries[route["target"]][0])
+            )
             record["lookup_request"] = {"target": route["target"], "fields": fields}
             query, _, qualifier = term.partition(",")
             token = secrets.token_urlsafe(32)
@@ -428,7 +558,7 @@ class Runtime:
             return {"completed": True}
 
         def clarify(parameter: str) -> dict:
-            """Ask the visitor for a missing required API argument, using its documented name."""
+            """Ask only for a required input that no available public lookup or search can resolve."""
             if not any(
                 parameter in cfg.get("input_schema", {}).get("required", [])
                 for _, cfg in entries.values()
@@ -459,6 +589,8 @@ class Runtime:
             if tool.name not in entries and tool.name not in {
                 "cite",
                 "lookup_then_read",
+                "plan_reads",
+                "web_search_then_read",
                 "clarify",
                 "clarify_reference",
                 "decline",
@@ -468,7 +600,7 @@ class Runtime:
             # content term was withheld. A fresh public subject can only start
             # another explicit confirmation, never a replay of the previous read.
             new_subject = (
-                tool.name == "lookup_then_read"
+                tool.name in {"lookup_then_read", "plan_reads", "web_search_then_read"}
                 and refs
                 and history
                 and history[-1].get("lookup_request")
@@ -478,7 +610,14 @@ class Runtime:
                 tool_context.actions.skip_summarization = True
                 return decline()
             category = "live" if tool.name in entries else "local"
-            if tool.name in {"decline", "clarify", "clarify_reference", "lookup_then_read"}:
+            if tool.name in {
+                "decline",
+                "clarify",
+                "clarify_reference",
+                "lookup_then_read",
+                "plan_reads",
+                "web_search_then_read",
+            }:
                 if used:
                     raise Denied("Turn limit reached")
                 used.add("live")
@@ -487,6 +626,16 @@ class Runtime:
             used.add(category)
             if category == "live":
                 config = entries[tool.name][1]
+                if any(isinstance(v, str) and v in refs for v in args.values()):
+                    ambiguous = True
+                    result.update(
+                        kind="clarify",
+                        answer="I need verified inputs for this read. Please provide "
+                        + " and ".join(config["input_schema"]["required"])
+                        + ".",
+                    )
+                    tool_context.actions.skip_summarization = True
+                    return {"completed": True}
                 # This presentation argument has no authority over MCP or upstream requests.
                 requested = args.pop(selection_key(config), None)
                 previous = history[-1].get("read") if history else None
@@ -589,6 +738,8 @@ class Runtime:
                             clarify_reference,
                             decline,
                             *([lookup_then_read] if refs and routes else []),
+                            *([plan_reads] if dynamic else []),
+                            *([web_search_then_read] if dynamic and refs else []),
                         ],
                         before_model=prepare,
                         after_agent=remember,

@@ -14,6 +14,7 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.routing import Route
 
+from . import public_search
 from .contracts import build_target, project
 from .policy import Denied, Registry, Scope, TurnAccess
 from .transport import FetchDenied, Origin, fetch
@@ -76,6 +77,14 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
     async def list_tools():
         entries = await asyncio.to_thread(registry.shared_tools, current())
         req = server.request_context.request
+        if req and req.state.turn and req.state.turn.search:
+            return [
+                types.Tool(
+                    name=public_search.TOOL,
+                    description="Resolve confirmed public evidence",
+                    inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+                )
+            ]
         viewer = req.state.viewer_access if req else None
         bindings = req.state.bindings if req else {}
         current_bindings = registry.broker.snapshot(viewer) if viewer else {}
@@ -103,12 +112,51 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
         attempts: list[str] = []
 
         def execute():
+            turn = request.state.turn
+            dependencies = turn.dependencies if turn else ()
+
+            def check_turn():
+                if (
+                    turn
+                    and turn.dynamic
+                    and tenants.get(request.headers.get("authorization")) is not turn
+                ):
+                    raise Denied("Expired plan")
+
+            if turn and turn.search:
+                if (
+                    not turn.dynamic
+                    or not dependencies
+                    or turn.expected not in dependencies
+                    or name != public_search.TOOL
+                    or arguments
+                ):
+                    raise Denied("Unexpected search")
+
+                def authorize(send):
+                    check_turn()
+                    registry.admit(
+                        scope,
+                        turn.expected,
+                        send,
+                        viewer=viewer,
+                        dependencies=dependencies,
+                        dynamic=True,
+                    )
+
+                data, source = public_search.search(
+                    turn.search[0], turn.search[1], turn.fields, authorize, attempts
+                )
+                return {
+                    "grant": str(turn.expected),
+                    "data": data,
+                    "source": source,
+                    "read_attempts": attempts,
+                }
             entry = registry.shared_tools(scope).get(name)
             if not entry:
                 raise Denied()
             grant, cfg = entry
-            turn = request.state.turn
-            dependencies = turn.dependencies if turn else ()
             if turn and turn.expected and grant != turn.expected:
                 raise Denied("Grant changed")
             if dependencies and (
@@ -139,7 +187,15 @@ def app_for(registry: Registry, tenants: dict, origins: dict[tuple[Scope, str], 
             )
 
             def admit(send):
-                registry.admit(scope, grant, send, viewer=viewer, dependencies=dependencies)
+                check_turn()
+                registry.admit(
+                    scope,
+                    grant,
+                    send,
+                    viewer=viewer,
+                    dependencies=dependencies,
+                    dynamic=bool(turn and turn.dynamic),
+                )
 
             service = cfg.get("service")
             token = None

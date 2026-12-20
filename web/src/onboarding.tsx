@@ -225,8 +225,8 @@ export function Onboarding({ account, created, cancel, expired }: Props) {
             </label>
           ))}
           <details>
-            <summary>Public lookup API (optional)</summary>
-            <p>Use a second documented service to find missing inputs. Review field transfers before publishing.</p>
+            <summary>Custom lookup API (optional)</summary>
+            <p>Shared web search is available at publication. Add a second API only if you need a specific service.</p>
             <label>Lookup endpoint<input type="url" value={form.lookup} onChange={e=>update({lookup:e.target.value})} /></label>
             <label>Lookup documentation URL<input type="url" value={form.lookupDocs} onChange={e=>update({lookupDocs:e.target.value})} /></label>
           </details>

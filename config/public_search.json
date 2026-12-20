@@ -1,0 +1,11 @@
+{
+  "latitude": {"property":"P625", "type":"globe-coordinate", "member":"latitude", "min":-90, "max":90, "unit":"decimal degrees"},
+  "longitude": {"property":"P625", "type":"globe-coordinate", "member":"longitude", "min":-180, "max":180, "unit":"decimal degrees"},
+  "iso_4217_currency_code": {"property":"P498", "pattern":"[A-Z]{3}"},
+  "iso_3166_country_alpha2": {"property":"P297", "pattern":"[A-Z]{2}"},
+  "iso_3166_country_alpha3": {"property":"P298", "pattern":"[A-Z]{3}"},
+  "iata_code": {"property":"P238", "pattern":"[A-Z]{3}"},
+  "icao_airport_code": {"property":"P239", "pattern":"[A-Z]{4}"},
+  "iso_639_language_alpha2": {"property":"P218", "pattern":"[a-z]{2}"},
+  "iso_639_language_alpha3": {"property":"P220", "pattern":"[a-z]{3}"}
+}

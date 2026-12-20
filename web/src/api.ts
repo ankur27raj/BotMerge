@@ -34,6 +34,7 @@ export interface Proposal {
   inputs?: { name: string; location: string; required: boolean }[];
   auth?: string[];
   delegated?: boolean;
+  chainable?: boolean;
   description: string;
   decision: "approved" | "rejected" | null;
   method: string;

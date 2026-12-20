@@ -508,6 +508,10 @@ def compile_read(
     opid = op.get("operationId") or "read_" + hashlib.sha256(path.encode()).hexdigest()[:12]
     if not IDENT.fullmatch(opid) or source + "_" + opid in {
         "lookup_then_read",
+        "plan_reads",
+        "web_search",
+        "web_search_then_read",
+        "resolve_public_fact",
         "clarify_reference",
     }:
         raise ValueError("Unsupported operation ID")

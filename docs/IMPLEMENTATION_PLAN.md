@@ -79,7 +79,7 @@ flowchart LR
 
 **Product direction.** The [global contract](../config/prompts/README.md#shared-routing-rules-for-future-changes) defines reusable actions. The model chooses and combines them at runtime. The owner approves exposure during onboarding. Deterministic checks govern every read and every transfer between tools. Avoid bespoke integrations, hardcoded routes and prompts for a particular business.
 
-**Implementation status.** Review batches, optional structured public search, two-step public reads and consent are available. The [measured checkpoint](../evidence/03-build.md#runtime-pathways) records compatibility limits and outstanding work.
+**Implementation status.** Review batches, custom routes and [shared search](../evidence/03-build.md#shared-search-and-dynamic-plans) are available. The model can bind verified intermediate results to approved public GETs at runtime, subject to publication and visitor consent. Coverage is limited to the configured search attributes and bounded public plans.
 
 **Original gaps.** A five-operation review cutoff can exclude useful reads. Generated journeys can narrow optional arguments. Chat filters unfamiliar words for privacy, allows a single live call and accepts arguments from the visitor or matching history. A prompt edit alone cannot safely supply an intermediate result. Public search is currently unavailable.
 

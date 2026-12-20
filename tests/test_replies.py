@@ -86,3 +86,25 @@ def test_list_fields_keep_corresponding_items_together():
     assert result.index("A") < result.index("9") < result.index("B") < result.index("12")
     assert "9" not in render_live(cfg, fields[:1], values)
     assert "no matching items" in render_live(cfg, fields, {key: [] for key in fields})
+
+
+def test_only_unique_documented_leaf_can_be_resolved():
+    config = {"fields": ["record.count"], "response_fields": {"record.count": {}, "other.id": {}}}
+    assert select_fields(config, ["count"]) == ["record.count"]
+    assert not select_fields(config, ["id"])
+    config["response_fields"]["other.count"] = {}
+    assert not select_fields(config, ["count"])
+    assert not select_fields(config, ["other.count"])
+
+
+def test_excess_metadata_cannot_drown_out_a_requested_scalar():
+    fields = ["start", "end", "timestamp", "rows[].cost", "cost"]
+    assert focus_fields(
+        {"fields": fields},
+        fields,
+        previous=None,
+        arguments={},
+        matched=["cost"],
+        withheld=1,
+        terms=["cost"],
+    ) == ["cost"]

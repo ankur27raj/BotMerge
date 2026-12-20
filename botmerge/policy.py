@@ -32,6 +32,8 @@ class TurnAccess:
     fields: tuple[str, ...] = ()
     dependencies: tuple[UUID, ...] = ()
     optional: tuple[str, ...] = ()
+    search: tuple[str, str] | None = None
+    dynamic: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,7 @@ class Registry:
         *,
         viewer: ViewerAccess | None = None,
         dependencies: tuple[UUID, ...] = (),
+        dynamic: bool = False,
     ) -> None:
         with self.guard(scope) as db:
             required = {grant, *dependencies}
@@ -168,6 +171,30 @@ class Registry:
                 ).fetchone()
             ):
                 raise Denied("Viewer authorization withdrawn")
+            if dynamic:
+                from .public_search import POLICY
+
+                if (
+                    viewer is None
+                    or not dependencies
+                    or not db.execute(
+                        """SELECT 1 FROM bm_publication p WHERE p.tenant=%s AND p.bot=%s AND p.revision=%s
+                    AND p.snapshot->>'dynamic_policy'=%s AND
+                    (SELECT count(*) FROM bm_grant g WHERE g.tenant=p.tenant AND g.bot=p.bot AND
+                      g.active AND g.id=ANY(%s) AND g.config->>'method'='GET'
+                      AND NOT g.config ? 'service' AND NOT g.config ? 'delegated'
+                      AND p.snapshot->'grants'->>g.name=g.id::text)=%s""",
+                        (
+                            scope.tenant,
+                            scope.bot,
+                            viewer.revision,
+                            POLICY,
+                            list(required),
+                            len(required),
+                        ),
+                    ).fetchone()
+                ):
+                    raise Denied("Public transfer withdrawn")
             if not allowed:
                 raise Denied("Authorization withdrawn")
             handoff()

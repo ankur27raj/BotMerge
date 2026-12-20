@@ -30,6 +30,7 @@ from .inference import Generator, Profile, map_candidates, understand
 from .intake import InputGap, analyze, contract_summary, validate_input
 from .pathways import suggestions
 from .policy import Denied, Registry, Scope
+from .public_search import POLICY
 from .transport import Origin, fetch
 
 
@@ -726,6 +727,7 @@ class Workspace:
         clarification: str = "",
         target: int | None = None,
         routes: list[str] | None = None,
+        dynamic_reads: bool = False,
         documents: list | None = None,
     ):
         with self.registry.guard(scope) as db:
@@ -829,6 +831,8 @@ class Workspace:
                     raise Conflict("Complete discovery and review first")
                 if any(p["status"] == "candidate" and not p["decision"] for p in proposals):
                     raise Conflict("Approve or reject every candidate before publishing")
+                if dynamic_reads:
+                    detail["dynamic_policy"] = POLICY
                 available = suggestions(mapped)
                 if routes and (len(routes) > 8 or not set(routes) <= available.keys()):
                     raise Conflict("Review the current transfer options")
@@ -894,6 +898,7 @@ class Workspace:
                                 "mapped": mapped,
                                 "grants": grants,
                                 "routes": approved_routes,
+                                **({"dynamic_policy": POLICY} if dynamic_reads else {}),
                             }
                         ),
                     ),
@@ -908,6 +913,16 @@ class Workspace:
                 if not old:
                     raise Conflict("Unknown publication")
                 snapshot = old[0]
+                # Rollback must not reinstate permission for a transfer that has since been disabled.
+                if (
+                    snapshot.get("dynamic_policy")
+                    and not db.execute(
+                        """SELECT 1 FROM bm_publication WHERE tenant=%s AND bot=%s AND revision=%s
+                       AND snapshot->>'dynamic_policy'=%s""",
+                        (scope.tenant, scope.bot, published, POLICY),
+                    ).fetchone()
+                ):
+                    snapshot.pop("dynamic_policy")
                 # Restore the intersection of immutable historical grant IDs and current authority.
                 # A pre-migration snapshot cannot establish a historical grant identity.
                 previous = snapshot.get("grants", {})
