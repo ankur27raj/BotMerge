@@ -6,6 +6,7 @@ export interface Site {
 export interface Account {
   owner: string;
   open_dashboard?: boolean;
+  provider?: 'workspace'|'inherited'|'unreadable'|'missing';
   sites: Site[];
 }
 export interface Summary {
@@ -42,7 +43,13 @@ export interface Proposal {
   clarification?: string | null;
   active?: boolean;
 }
+export interface Connection {
+  name:string; origin:string; endpoint:string; path:string; version:number; editable:boolean;
+  docs_url:string; service:boolean;
+  flows:{id:string;scheme:string;token_url:string;scopes:string[];operations:string[]}[];
+}
 export interface Detail extends Summary {
+  connections:Connection[];
   website: string;
   documents: string[];
   sources: string[];

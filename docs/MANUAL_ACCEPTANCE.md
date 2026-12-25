@@ -2,15 +2,26 @@
 
 ## Start the local dashboard
 
-From the repository root, use the existing Python 3.12 environment and a fresh private data directory. The launch environment or private repository-root .env needs `BOTMERGE_GEMINI_API_KEY` from the billing-disabled project. The commands below never display it. For a new checkout, install the locked dependencies using the [README](../README.md#run-the-owner-dashboard).
+From the repository root, use the existing Python 3.12 environment and a fresh private data directory. Use a billing-disabled Gemini project. You can enter the key in the dashboard or inherit it from the launch environment or private repository-root `.env`. For a new checkout, install the locked dependencies using the [README](../README.md#run-the-owner-dashboard).
 
 ```sh
 npm --prefix web run build
-.venv/bin/python -c 'from botmerge.settings import gemini_key; import sys; sys.exit(0 if gemini_key() else "Missing BOTMERGE_GEMINI_API_KEY")' &&
-  BOTMERGE_GEMINI_MODEL=gemini-3.5-flash-lite .venv/bin/python -m demo.workspace --clinic --data .botmerge/manual-acceptance
+BOTMERGE_GEMINI_MODEL=gemini-3.5-flash-lite .venv/bin/python -m demo.workspace --clinic --data .botmerge/manual-acceptance
 ```
 
-Open the [owner dashboard](http://127.0.0.1:8790/). It opens directly to **Your bots**. Everyone who can reach this loopback dashboard can manage the same workspace. Keep it local. Start with `--require-password` to restore sign-in. The clinic and dashboard use local ports 8790–8793.
+Open the [owner dashboard](http://127.0.0.1:8790/). Keep the service private. It uses local ports 8790–8793 with the clinic enabled.
+
+## Test owner access, sources and an external website
+
+1. On first run, create the workspace with a password of at least 12 characters. For a returning owner, sign in. If the previous launcher generated the password, expand **Use an existing local password file** and select `.botmerge/manual-acceptance/owner-password` under this repository. On macOS use Cmd+Shift+G in the file picker to find the hidden folder. **Change password** ends other owner sessions. Once changed, use your new password.
+2. Open **Gemini settings**. If the inherited key is current, close the form. Otherwise save a dedicated billing-disabled key here. Use synthetic inputs only. A saved key applies to this workspace until removed. For a failed model request use **Retry onboarding** in the bot dialog.
+3. Complete one public example below. For a second source on the same bot, open **Connected sources** → **Add API source**, choose a unique lowercase identifier and supply the other example’s OpenAPI URL. Include the endpoint when specified. Confirm permission, then **Import source**. Check origin, arguments and fields, approve only suitable reads and **Publish changes**. Use **Preview chat** to test. Up to eight sources can be connected.
+4. For a service with a documented OAuth 2.0 client credentials flow, choose **Connect OAuth service**. Check the issuer URL, resource, scope and operations. Supply a restricted synthetic service identity, confirm and **Save credentials**. Reapprove the fields and publish. Test an authorized read. Saving alone does not test the credentials. Personal account data requires the [validated identity bridge](../README.md#synthetic-delegated-reads).
+5. For an independent site you control, enter the exact homepage origin in **Widget website**. Select **Prepare installation**. Verification should fail until you paste the snippet into the site's homepage HTML before the closing body tag and save it. Choose **Verify installation**. The homepage must allow the crawler and serve the script tag without JavaScript rendering. Verification lasts 30 days.
+6. Select **Create visitor link** and open it in a new private browser window. Choose **Open chat**. A visitor can use approved tools without an owner cookie. Reusing the link should fail. Each link is valid for ten minutes and opens a single 20-minute session. **Disconnect website** should stop an already open chat. Keep visitor links private.
+7. **Update** → **Replace source** rereads the selected contract or accepts a new file. **Disconnect** removes that API. Both withdraw its grants immediately and delete associated dashboard credentials. Confirm unrelated tools still work. Reconnect credentials if needed and review the new version before publishing. Operator-protected sources can be detached but their policy remains operator-managed.
+
+The local loader points at this computer. Public hosting requires separate deployment and a reachable HTTPS service. For a reproducible cross-origin check without publishing anything, build the frontend and run `BOTMERGE_TEST_BROWSER=1 .venv/bin/pytest -q tests/test_installation.py` with Chrome installed. It provisions an isolated site editor and two synthetic APIs on ports 18963–18967. Gemini is scripted by default. Adding `BOTMERGE_TEST_INSTALL_LIVE=1` uses real quota and requires the billing-disabled launcher or private repository key.
 
 ## Test shared search
 
@@ -69,7 +80,7 @@ Choose **Create bot** for each of these independent checks. Reload Home and open
 | API endpoint `http://localhost:8793/missing` | The worker reports the missing contract path. No tool becomes available. |
 | The clinic OpenAPI JSON file alone | With no explicit server origin the bot requests an API origin. The contract cannot authorize a read. |
 
-A failed model request can be retried from the bot dialog. For incorrect source inputs, create a bot with the corrected links or files. Website ownership proof remains deferred. Only provisioned demo hosts receive embed invitations.
+A failed model request can be retried from the bot dialog. For an incorrect API input, open **Connected sources** and use **Update** to supply a corrected contract.
 
 ## Onboard and publish the built-in clinic
 

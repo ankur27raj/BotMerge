@@ -31,6 +31,7 @@ from .intake import InputGap, analyze, contract_summary, validate_input
 from .pathways import suggestions
 from .policy import Denied, Registry, Scope
 from .public_search import POLICY
+from .settings import read_private
 from .transport import Origin, fetch
 
 
@@ -73,6 +74,7 @@ class Workspace:
         self.invite_key = secrets.token_bytes(32)
         self.registry = registry
         self.sites = sites
+        self.key_directory: Path | None = None
         self.generator = generator
         self._published = lru_cache(maxsize=64)(self._read_publication)
         self._publication_lock = Lock()
@@ -308,8 +310,8 @@ class Workspace:
             ),
         )
         for record in db.execute(
-            "SELECT bot FROM bm_workspace WHERE tenant=%s AND website=%s AND sources ? %s AND intake->>'source' IS DISTINCT FROM %s ORDER BY bot",
-            (tenant, website, name, name),
+            "SELECT bot FROM bm_workspace WHERE tenant=%s AND website=%s AND sources ? %s AND intake->>'source' IS DISTINCT FROM %s AND NOT managed ? %s AND intake->'lookup'->>'source' IS DISTINCT FROM %s ORDER BY bot",
+            (tenant, website, name, name, name, name),
         ).fetchall():
             scope = Scope(tenant, record["bot"])
             db.execute(
@@ -483,7 +485,14 @@ class Workspace:
     @contextmanager
     def inference(self, scope):
         self.reserve_generation()
-        generator = self.generator()
+        if self.key_directory and self.runtime:
+            from .orchestration import AdkGeneration
+
+            generator: Generator = AdkGeneration(
+                workspace_key=read_private(self.key_directory / str(scope.tenant))
+            )
+        else:
+            generator = self.generator()
         try:
             yield generator
         finally:
@@ -518,6 +527,17 @@ class Workspace:
                     if isinstance(exc, (Conflict, InputGap)):
                         message = str(exc)
                     with self.connect() as tx:
+                        if (
+                            row["stage"] in ("mapping", "understanding")
+                            and self.runtime
+                            and not isinstance(exc, Conflict)
+                        ):
+                            last = tx.execute(
+                                "SELECT receipt FROM bm_inference WHERE tenant=%s AND bot=%s ORDER BY created_at DESC LIMIT 1",
+                                (scope.tenant, scope.bot),
+                            ).fetchone()
+                            if last and last["receipt"].get("http_status") in (401, 403):
+                                message = "Gemini denied access. Check the billing-disabled project key in Gemini settings, then retry."
                         failure = tx.execute(
                             """UPDATE bm_workspace SET stage='failed',error=%s,revision=revision+1
                             WHERE tenant=%s AND bot=%s AND revision=%s RETURNING revision""",
@@ -548,14 +568,18 @@ class Workspace:
             jobs["lookup"] = lambda: analyze(row["intake"]["lookup"], self.public_origin)
         if "source" in row["intake"]:
             jobs["api"] = lambda: analyze(row["intake"], self.public_origin)
-        elif site and row["sources"]:
+        elif row["sources"]:
 
             def registered_docs():
                 summaries = []
                 for name in row["sources"]:
-                    source = site.sources[name]
+                    source = self._source(scope, row, name)
                     if source.spec:
-                        summaries.extend(contract_summary(source.spec, name))
+                        summaries.extend(
+                            contract_summary(
+                                source.spec, name, row["managed"].get(name, {}).get("path", "/")
+                            )
+                        )
                 return {"summaries": summaries, "warning": "", "contract": None}
 
             jobs["api"] = registered_docs
@@ -611,6 +635,16 @@ class Workspace:
         return None
 
     def _source(self, scope, row, name):
+        if name in row["managed"]:
+            data = row["managed"][name]
+            return Source(
+                self.public_origin(data["origin"]),
+                "",
+                None,
+                data["spec"],
+                data.get("delegated"),
+                data["version"],
+            )
         contract = self._inline(row, name)
         if contract and name == contract["name"]:
             return Source(self.public_origin(contract["origin"]), "", None, contract["spec"])
@@ -641,7 +675,7 @@ class Workspace:
             if pending:
                 name = pending[0]
                 source = self._source(scope, row, name)
-                inline = self._inline(row, name)
+                inline = self._inline(row, name) or row["managed"].get(name)
                 spec = source.spec or json.loads(
                     fetch(source.origin, source.spec_path, "application/json")
                 )
@@ -653,9 +687,12 @@ class Workspace:
                     registered_origin=source.origin if source.spec else None,
                     delegated=source.delegated,
                     public_reads=source.public_reads,
-                    service=self.registry.services.policy(scope.tenant, row["website"], name)
-                    if source.spec and not inline
-                    else None,
+                    service=row["identities"].get(name)
+                    or (
+                        self.registry.services.policy(scope.tenant, row["website"], name)
+                        if source.spec and not inline
+                        else None
+                    ),
                 )
                 if inline:
                     allowed_path = inline["path"]
@@ -773,7 +810,7 @@ class Workspace:
                 if stage not in {"review", "published", "failed"}:
                     raise Conflict("Wait for the current onboarding step to finish")
                 docs = row["documents"] if documents is None else validate_documents(documents)
-                if not (docs or row["website"] or row["intake"]):
+                if not (docs or row["website"] or row["intake"] or row["managed"]):
                     raise Conflict("Keep at least one source")
                 if row["intake"]:
                     sources = [s for s in sources if not self._inline(row, s)]
@@ -886,6 +923,10 @@ class Workspace:
                     if config.get("delegated") and config["delegated"]["expires"] <= time.time():
                         raise Conflict("Identity validation has expired")
                     config["origin"] = registered.origin.url
+                    if config["name"] in grants:
+                        raise Conflict(
+                            "Two operations produce the same tool name. Use distinct source identifiers."
+                        )
                     current = existing.get(config["name"])
                     if p.get("authorized_grant") and (
                         not current or str(current[0]) != p["authorized_grant"]
@@ -999,6 +1040,7 @@ class Workspace:
                 if (
                     stage not in {"review", "published"}
                     or not attest
+                    or len(sources) >= 8
                     or source in sources
                     or not row["website"]
                     or source == row["intake"].get("source")
@@ -1051,6 +1093,7 @@ class Workspace:
                 raise Missing()
             scope = Scope(row["tenant"], bot)
             installation = None
+            preview_session = None
             website = row["website"]
             if invite:
                 external = invite.startswith("site.")
@@ -1079,7 +1122,11 @@ class Workspace:
                     raise Denied("Invalid invitation")
             else:
                 if preview_tenant is None:
-                    user = self.owner(owner_token)
+                    preview_session = self.digest(owner_token)
+                    user = db.execute(
+                        "SELECT tenant FROM bm_session WHERE digest=%s AND expires_at>clock_timestamp() FOR SHARE",
+                        (preview_session,),
+                    ).fetchone()
                     preview_tenant = user["tenant"] if user else None
                 if preview_tenant != scope.tenant:
                     raise Denied("An invitation or owner preview is required")
@@ -1087,9 +1134,19 @@ class Workspace:
             session = secrets.token_urlsafe(32)
             db.execute("DELETE FROM bm_viewer WHERE expires_at<=now()")
             receipt = db.execute(
-                """INSERT INTO bm_viewer(digest,invite_digest,tenant,bot,expires_at,installation) VALUES (%s,%s,%s,%s,now()+interval '20 minutes',%s)
+                """INSERT INTO bm_viewer(digest,invite_digest,tenant,bot,expires_at,installation,preview_session)
+                VALUES (%s,%s,%s,%s,LEAST(now()+interval '20 minutes',
+                        (SELECT expires_at FROM bm_session WHERE digest=%s)),%s,%s)
                 ON CONFLICT DO NOTHING RETURNING tenant""",
-                (self.digest(session), self.digest(invite), scope.tenant, bot, installation),
+                (
+                    self.digest(session),
+                    self.digest(invite),
+                    scope.tenant,
+                    bot,
+                    preview_session,
+                    installation,
+                    preview_session,
+                ),
             ).fetchone()
             if not receipt:
                 raise Denied("Invitation already used")

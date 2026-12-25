@@ -138,8 +138,22 @@ def contract_summary(spec, name, path="/"):
     descriptions = []
     for key in paths:
         op = deref(spec, spec["paths"][key]).get("get", {})
-        if not op or op.get("security", spec.get("security", [])):
+        if not op:
             continue
+        security = op.get("security", spec.get("security", []))
+        if security:
+            # A documented service task may supply discovery context before credentials
+            # exist. Only the gateway can activate a reviewed OAuth read.
+            if len(security) != 1 or len(security[0]) != 1:
+                continue
+            scheme = next(iter(security[0]))
+            definition = deref(
+                spec, spec.get("components", {}).get("securitySchemes", {}).get(scheme, {})
+            )
+            if definition.get("type") != "oauth2" or not definition.get("flows", {}).get(
+                "clientCredentials"
+            ):
+                continue
         text = " ".join(str(op.get(k) or "") for k in ("summary", "description"))
         descriptions.extend(chunks(text[:800]))
     info = spec["info"]

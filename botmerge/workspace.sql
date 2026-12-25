@@ -64,3 +64,6 @@ ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS intake jsonb NOT NULL DEFAULT 
 ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS collected jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS installation jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE bm_viewer ADD COLUMN IF NOT EXISTS installation text;
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS managed jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE bm_workspace ADD COLUMN IF NOT EXISTS identities jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE bm_viewer ADD COLUMN IF NOT EXISTS preview_session bytea REFERENCES bm_session(digest) ON DELETE CASCADE;

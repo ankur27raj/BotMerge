@@ -971,7 +971,7 @@ def test_passwordless_dashboard_is_local_and_tenant_scoped(setup, tmp_path):
     asyncio.run(check())
 
 
-def test_verified_installation_revokes_links_sessions_and_passwords(setup, tmp_path, monkeypatch):
+def test_verified_installation_revokes_links_and_sessions(setup, tmp_path, monkeypatch):
     from botmerge import installation
 
     w, _, actor, tenant, session = setup
@@ -1004,6 +1004,7 @@ def test_verified_installation_revokes_links_sessions_and_passwords(setup, tmp_p
         ) as c:
             assert not (await c.get("/v1/setup")).json()["available"]
             assert (await c.post("/v1/setup", json={"password": str(uuid4())})).status_code == 403
+            preview = w.admit_viewer(scope.bot, None, session)
             start = {"action": "start", "origin": host, "revision": current}
             url = path + "/installation"
             assert (await c.post(url, json=start)).status_code == 401
@@ -1032,5 +1033,111 @@ def test_verified_installation_revokes_links_sessions_and_passwords(setup, tmp_p
                 w.viewer(scope.bot, visitor)
             with pytest.raises(Denied):
                 w.admit_viewer(scope.bot, second, "")
+            assert w.viewer(scope.bot, preview) == scope
+            w.logout(session)
+            with pytest.raises(Denied):
+                w.viewer(scope.bot, preview)
 
     asyncio.run(check())
+
+
+def test_bot_contract_changes_are_scoped_and_versioned(setup):
+    import json
+
+    from botmerge import source_admin
+    from botmerge.dashboard import SourceEdit
+    from botmerge.transport import fetch
+
+    w, _, actor, tenant, _ = setup
+    origin = next(iter(w.sites))
+    spec = json.loads(fetch(w.sites[origin].origin, "/openapi.json", "application/json"))
+    scope = w.create(tenant, "Standalone", "", [], actor, endpoint=origin + "/catalog/count")
+    for _ in range(3):
+        assert w.work_one()
+
+    def edit(action, source, *, revision=None, **kwargs):
+        body = SourceEdit(
+            action=action,
+            source=source,
+            authorized=True,
+            revision=revision or w.get(scope)["revision"],
+            **kwargs,
+        )
+        source_admin.edit(w, scope, actor, body)
+
+    def publish():
+        for items in w.get(scope)["mapped"].values():
+            for p in items:
+                if p["status"] == "candidate" and not p["decision"]:
+                    w.change(
+                        scope,
+                        w.get(scope)["revision"],
+                        actor,
+                        "decision",
+                        candidate=p["id"],
+                        attest=True,
+                        decision="approved",
+                    )
+        w.change(scope, w.get(scope)["revision"], actor, "publish")
+
+    publish()
+    v1 = w.get(scope)["revision"]
+    grants = w.registry.active(scope)
+    with pytest.raises(Conflict):
+        edit("add", "duplicate", endpoint=origin + "/catalog/count", spec=json.dumps(spec))
+    with pytest.raises(ValueError):
+        edit("replace", "api", endpoint=origin, spec="invalid")
+    assert w.registry.active(scope) == grants
+    other = "https://other.example"
+    spec["servers"] = [{"url": other}]
+    edit("add", "other", spec=json.dumps(spec))
+    assert w.work_one()
+    publish()
+    assert w.registry.active(scope)["api_snapshot"] == grants["api_snapshot"]
+    with pytest.raises(Conflict):
+        edit("remove", "other", revision=v1)
+    edit("remove", "other")
+    assert w.registry.active(scope) == grants
+    publish()
+    w.change(scope, w.get(scope)["revision"], actor, "rollback", target=v1)
+    assert w.registry.active(scope) == grants
+    edit("replace", "api", spec=json.dumps(spec))
+    assert not w.registry.active(scope)
+    for _ in range(3):
+        assert w.work_one()
+    publish()
+    row = w.get(scope)
+    assert row["sources"] == ["api"]
+    assert row["managed"]["api"]["version"] == 2
+    assert w.registry.active(scope)["api_snapshot"][1]["origin"] == other
+    w.change(scope, row["revision"], actor, "knowledge")
+    for _ in range(3):
+        assert w.work_one()
+    assert w.get(scope)["stage"] == "review"
+
+
+def test_correct_failed_api_import_in_place(setup):
+    from botmerge import source_admin
+    from botmerge.dashboard import SourceEdit
+
+    w, _, actor, tenant, _ = setup
+    origin = next(iter(w.sites))
+    scope = w.create(tenant, "Correct input", "", [], actor, endpoint=origin + "/missing")
+    assert w.work_one()
+    row = w.get(scope)
+    assert row["stage"] == "failed" and not row["sources"]
+    (draft,) = source_admin.describe(w, scope, row)
+    assert draft["endpoint"] == origin + "/missing" and draft["editable"]
+    body = SourceEdit(
+        revision=row["revision"],
+        action="replace",
+        source=draft["name"],
+        endpoint=origin + "/catalog/count",
+        authorized=True,
+    )
+    source_admin.edit(w, scope, actor, body)
+    for _ in range(3):
+        assert w.work_one()
+    updated = w.get(scope)
+    assert updated["stage"] == "review"
+    assert updated["sources"] == ["api"] and updated["managed"]["api"]["version"] == 1

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 from threading import Lock
@@ -21,14 +22,40 @@ def reference(tenant, website, source):
 class ServiceOAuth:
     def __init__(self, directory=None, clock=time.monotonic):
         self.clock = clock
+        self.local_directory: Path | None = None
         self.directory = directory or os.environ.get("BOTMERGE_SERVICE_SECRETS")
         self._locks = [Lock() for _ in range(16)]
         self._cache: dict = {}
 
+    def store(self, policy, client_id, client_secret):
+        if not self.local_directory:
+            raise Denied("Local credential storage unavailable")
+        directory = self.local_directory
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or directory.stat().st_mode & 0o077:
+            raise Denied("Unsafe credential directory")
+        ref = "local-" + secrets.token_hex(32)
+        data = json.dumps(
+            {**policy, "client_id": client_id, "client_secret": client_secret}
+        ).encode()
+        if len(data) > 32768:
+            raise ValueError("Oversized service settings")
+        with os.fdopen(
+            os.open(directory / (ref + ".json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+        ) as f:
+            f.write(data)
+        return {**policy, "reference": ref}
+
+    def discard(self, ref):
+        if self.local_directory and re.fullmatch(r"local-[0-9a-f]{64}", ref):
+            (self.local_directory / (ref + ".json")).unlink(missing_ok=True)
+            self._cache.pop(ref, None)
+
     def _load(self, ref):
-        if not self.directory or not re.fullmatch(r"[0-9a-f]{64}", ref):
+        directory = self.local_directory if ref.startswith("local-") else self.directory
+        if not directory or not re.fullmatch(r"(?:local-)?[0-9a-f]{64}", ref):
             raise FileNotFoundError
-        raw = (Path(self.directory) / (ref + ".json")).read_bytes()
+        raw = (Path(directory) / (ref + ".json")).read_bytes()
         if len(raw) > 32768:
             raise Denied("Invalid service configuration")
         data = json.loads(raw)
@@ -56,7 +83,7 @@ class ServiceOAuth:
 
     def token(self, policy, resource, admit, *, rejected=None):
         ref = policy["reference"]
-        with self._locks[int(ref[:2], 16) % len(self._locks)]:
+        with self._locks[int(ref[-2:], 16) % len(self._locks)]:
             data = self.current(policy)
             version = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
             cached = self._cache.get(ref)

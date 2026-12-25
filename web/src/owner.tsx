@@ -16,10 +16,11 @@ import {
 } from "./api";
 import { Alert, Brand, Status } from "./common";
 
+import { SourceControls } from "./sources";
 import { Onboarding } from "./onboarding";
 import { readDocuments } from "./documents";
 
-import {Login, PasswordForm, Installation, type Mutation} from "./access";
+import {Login, ProviderForm, PasswordForm, Installation, type Mutation} from "./access";
 
 function ProposalCard({
   p,
@@ -311,6 +312,8 @@ function BotView({
   const [transfers,setTransfers]=useState<{revision:number;keys:string[]}>({revision:0,keys:[]});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const errorRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(error) errorRef.current?.scrollIntoView({block:"nearest"})},[error]);
   const operation = useRef(false);
   const [source, setSource] = useState("");
   const [authorized, setAuthorized] = useState(false);
@@ -394,7 +397,7 @@ function BotView({
         </div>
         <Status>{bot.stage}</Status>
       </div>
-      <Alert message={error || bot.error || ""} />
+      <div ref={errorRef}><Alert message={error || bot.error || ""} /></div>
       {bot.source_warning && !bot.error && <p role="status">{bot.source_warning}</p>}
       {bot.error && (
         <button
@@ -562,15 +565,7 @@ function BotView({
           </section>
           <section className="panel">
             <h2>Connected sources</h2>
-            {bot.sources.length ? (
-              <ul>
-                {bot.sources.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>Website knowledge only</p>
-            )}
+            <SourceControls key={bot.revision} bot={bot} account={account} mutate={mutate} busy={busy} editable={canAddSource||bot.stage==="failed"}/>
             {extras.length > 0 && canAddSource && (
               <form
                 onSubmit={(e) => {
@@ -644,6 +639,7 @@ function BotDialog({
 }
 
 export function Dashboard() {
+  const [provider,setProvider]=useState(false);
   const [changing, setChanging]=useState(false);
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [error, setError] = useState("");
@@ -652,6 +648,7 @@ export function Dashboard() {
   const [creating, setCreating] = useState(location.hash === "#new");
 
   const expired = useCallback(() => {
+    setProvider(false);
     setChanging(false);
     setAccount(null);
     setBots(undefined);
@@ -734,6 +731,7 @@ export function Dashboard() {
             <Brand />
           </a>
           {!account.open_dashboard && <div className="owner-actions">
+          {account.provider&&<button className="signout" onClick={()=>setProvider(true)}>Gemini settings</button>}
           <button className="signout" onClick={()=>setChanging(true)}>Change password</button>
           <button
             className="signout"
@@ -751,9 +749,11 @@ export function Dashboard() {
           </button></div>}
         </div>
       </header>
+      {provider&&<BotDialog close={()=>setProvider(false)}><ProviderForm status={account.provider} close={()=>{setProvider(false);void loadAccount()}}/></BotDialog>}
       {changing&&<BotDialog close={()=>setChanging(false)}><PasswordForm close={()=>setChanging(false)}/></BotDialog>}
       <main className="shell content">
         <Alert message={error} />
+        {(account.provider==="missing"||account.provider==="unreadable")&&<p className="alert">Open Gemini settings to connect a billing-disabled project before onboarding.</p>}
         {creating ? (
           <Onboarding
             account={account}

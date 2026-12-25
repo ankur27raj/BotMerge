@@ -39,3 +39,19 @@ def test_private_settings_reject_unsafe_sources_without_disclosure(tmp_path, mon
     with pytest.raises(ValueError) as error:
         settings.gemini_key()
     assert "synthetic-private" not in str(error.value)
+
+
+def test_local_key_is_private_isolated_and_removable(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTMERGE_GEMINI_API_KEY", "inherited")
+    path = tmp_path / "local" / "one"
+    settings.store_key(path, "synthetic-first")
+    assert path.stat().st_mode & 0o077 == 0
+    assert settings.read_private(path) == "synthetic-first"
+    assert settings.read_private(path.with_name("two")) is None
+    assert settings.gemini_key() == "inherited"
+    with pytest.raises(ValueError):
+        settings.store_key(path, "invalid\nnew-setting")
+    settings.store_key(path, "synthetic-next")
+    assert settings.read_private(path) == "synthetic-next"
+    settings.store_key(path, None)
+    assert not path.exists()

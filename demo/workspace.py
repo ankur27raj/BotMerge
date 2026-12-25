@@ -88,6 +88,7 @@ def platform(
     proof = private_value(root / "site-challenge").encode()
     with ExitStack() as stack:
         registry = Registry(stack.enter_context(local_postgres(root)))
+        registry.services.local_directory = root / "service-identities"
         if authority := os.getenv("BOTMERGE_VALIDATOR_PUBLIC_KEY"):
             registry.broker.validator = Ed25519PublicKey.from_public_bytes(bytes.fromhex(authority))
         sources = {}
@@ -114,6 +115,7 @@ def platform(
         workspace = Workspace(registry, sites, generator)
         workspace.invite_key = private_value(root / "invite-signing-key").encode()
         workspace.initialize()
+        workspace.key_directory = root / "provider-settings"
         owner_name = "Workspace owner"
         with workspace.connect() as conn:
             owner = conn.execute("SELECT 1 FROM bm_owner WHERE name=%s", (owner_name,)).fetchone()

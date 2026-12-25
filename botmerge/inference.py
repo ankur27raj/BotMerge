@@ -109,11 +109,11 @@ def generation_schema(stage, schema, payload):
 class Gemini:
     """One small manually started run, with a fixed call ceiling and no paid fallback."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, workspace_key: str | None = None) -> None:
         from google import genai
         from google.genai import types
 
-        key = gemini_key()
+        key = workspace_key or gemini_key()
         if not key:
             raise ValueError("Set BOTMERGE_GEMINI_API_KEY locally for the billing-disabled project")
         self.model = os.getenv("BOTMERGE_GEMINI_MODEL", "gemini-3.5-flash-lite")

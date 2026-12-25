@@ -318,3 +318,88 @@ export function Installation({
     </div>
   );
 }
+
+export function ProviderForm({
+  status,
+  close,
+}: {
+  status: Account["provider"];
+  close: () => void;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function update(key: string | null) {
+    setBusy(true);
+    try {
+      await api("/v1/provider", { key, billing_disabled: true });
+      close();
+    } catch (err) {
+      setError(textError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      className="stack access-form"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const key = new FormData(e.currentTarget).get("key") as string;
+        e.currentTarget.reset();
+        void update(key);
+      }}
+    >
+      <h2>Gemini settings</h2>
+      <p>
+        {status === "workspace"
+          ? "A private workspace key is saved."
+          : status === "inherited"
+            ? "Using the launcher or private .env key."
+            : "No readable key is configured."}{" "}
+        Saving a key here applies to this workspace only. The next request will
+        use it.
+      </p>
+      <label>
+        Gemini API key
+        <input
+          type="password"
+          name="key"
+          autoComplete="new-password"
+          minLength={12}
+          maxLength={512}
+          required
+        />
+      </label>
+      <label className="check">
+        <input type="checkbox" required />
+        This is a dedicated billing-disabled project. I will use only synthetic
+        data.
+      </label>
+      <Alert message={error} />
+      <div className="row">
+        <button disabled={busy}>Save key</button>
+        <button className="secondary" type="button" onClick={close}>
+          Close
+        </button>
+      </div>
+      {status === "workspace" && (
+        <button
+          type="button"
+          disabled={busy}
+          className="secondary"
+          onClick={() => {
+            if (
+              confirm(
+                "Remove this workspace key and use the launcher’s default if available?",
+              )
+            )
+              void update(null);
+          }}
+        >
+          Remove workspace key
+        </button>
+      )}
+    </form>
+  );
+}

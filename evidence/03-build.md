@@ -361,3 +361,26 @@ All six latest answers matched. Six model calls used 18,136 tokens. Four confirm
 ## Owner and installation checkpoint
 
 25 December 2026. The default local launcher now uses first-run password setup and server-side sessions. Existing credentials are preserved. External widget admission uses an exact homepage script challenge, a scoped frame policy and an owner-issued single-use invitation. Browser-enabled workspace suite passed 18/18. A new isolated HTTP test with scripted homepage content passed separately, including missing proof, reused invitation and teardown of an active visitor. Build and mypy passed. No live model calls for these checks. The new cross-origin browser workflow remains to be exercised.
+
+## Phase one browser verification
+
+25 December 2026. The acceptance path used the dashboard and a separate local site with a homepage editor. An isolated PostgreSQL workspace, two synthetic HTTP APIs and an OAuth issuer exercised the real ADK and private MCP gateway. Only the fixture explicitly admitted these loopback origins. The application has no per-business adapter for this flow.
+
+**Live inference.** Ran `BOTMERGE_TEST_BROWSER=1 BOTMERGE_TEST_INSTALL_LIVE=1 .venv/bin/pytest -qs --tb=short tests/test_installation.py` with gemini-3.5-flash-lite. The first profile call returned 401 in 324 ms. After the owner updated the private key, a fresh profile call returned 503 in 1,818 ms. Neither run reached a business read. The next fresh Chrome run passed in 20.05 s including one UI retry of a service mapping. The following receipts measure inference, excluding site and gateway time.
+
+| Stage in passing run | Outcome | ms | Reported tokens |
+|---|---|---:|---:|
+| Profile | Success | 2,064 | 695 |
+| Public mapping | Success | 1,045 | 795 |
+| Service mapping | HTTP 503 | 1,279 | Unknown |
+| Service mapping after Retry onboarding | Success | 1,193 | 728 |
+| Public question | Success | 1,297 | 1,893 |
+| Service question | Success | 1,109 | 1,932 |
+
+Eight Gemini attempts across three runs, six in the passing run. The five successful calls reported 6,043 tokens in total. No usage was reported for the three provider errors. Six SDK deprecation warnings accompanied the passing run.
+
+**Observed result.** The owner set and changed a password, signed back in, supplied an API endpoint and a synthetic business description, approved the first read, added a second contract by URL, connected a restricted client and published locally. Verification rejected the missing snippet. Saving the generated snippet through the independent site editor enabled verification and an invitation. A fresh browser context with no cookies returned the expected bicycle availability (31) and workshop capacity (57), 2/2 correct. The upstreams saw one public GET, one OAuth exchange and one authenticated GET. Neither reply exposed the private note. Visitor access to the owner API returned 401. Link replay and a message after disconnect returned 403. The owner removed the secondary source. Checks found no service secret or token in model requests or inspected workspace, grant, event, publication and inference rows.
+
+**Scripted and local checks.** Early browser attempts picked the wrong source form, omitted the required explicit loopback origin and raced a publication refresh. The harness now selects the add form, supplies the local endpoint and waits for publication. Scripted Gemini coverage additionally exercised private key save/removal, credential rotation, uploaded contract replacement and disconnection. Review found missing edit controls after failed imports and a refresh guard that ignored standalone managed contracts. Both fixes have regression tests. The final `BOTMERGE_TEST_BROWSER=1 .venv/bin/pytest -q --tb=short` passed 127/127 in 73.96 s. Ruff check and format, mypy, web production build and the offline synthetic owner demo passed. After restart, Chrome verified the existing workspace with its private password file. Dashboard, sign-in, bot list and all bot detail requests returned 200. The bot list returned 401 before login and after logout.
+
+**Boundary.** This tested a separate local host with synthetic services and controlled invitations. Internet hosting, external customer identity provisioning and unrestricted anonymous chat were outside the run. No deployment or education evaluation. Freeze stays on hold.

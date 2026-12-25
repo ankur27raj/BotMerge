@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import installation
+from . import installation, settings, source_admin
 from .chat import answer
 from .contracts import MAX_PROJECTION
 from .pathways import ChainRelease, suggestions
@@ -35,6 +35,11 @@ class Input(BaseModel):
 
 class Login(Input):
     password: str = Field(min_length=1, max_length=256)
+
+
+class ProviderKey(Input):
+    key: str | None = Field(max_length=512, repr=False)
+    billing_disabled: Literal[True]
 
 
 class Password(Input):
@@ -117,6 +122,25 @@ class AddSource(Revision):
     authorized: Literal[True]
 
 
+class SourceEdit(Revision):
+    action: Literal["add", "replace", "remove"]
+    source: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    authorized: Literal[True]
+    endpoint: str = Field(default="", max_length=500)
+    docs_url: str = Field(default="", max_length=500)
+    spec: str = Field(default="", max_length=1048576)
+    validation: str = Field(default="", max_length=6000)
+
+
+class ServiceEdit(Revision):
+    source: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    authorized: Literal[True]
+    flow: str = Field(default="", max_length=64)
+    client_id: str = Field(default="", max_length=256, repr=False)
+    client_secret: str = Field(default="", max_length=2048, repr=False)
+    disconnect: bool = False
+
+
 class Admission(Input):
     invite: str | None = Field(default=None, max_length=240)
 
@@ -165,7 +189,9 @@ class BrowserBoundary:
                 return await Response(status_code=403)(scope, receive, send)
             length = headers.get("content-length", "")
             limit = {"/v1/bots": 4400000, "/v1/sources": 2200000}.get(scope["path"], 8192)
-            if scope["path"].startswith("/v1/bots/") and scope["path"].endswith("/knowledge"):
+            if scope["path"].startswith("/v1/bots/") and scope["path"].endswith(
+                ("/knowledge", "/contracts")
+            ):
                 limit = 2300000
             if not length.isdigit() or len(length) > 7 or int(length) > limit:
                 return await Response(status_code=413)(scope, receive, send)
@@ -377,6 +403,25 @@ def make_dashboard(
         )
         return await sign_in(body.password)
 
+    @app.post("/v1/provider")
+    def provider(body: ProviderKey, user=require_owner):
+        if local_owner or not workspace.key_directory or not workspace.runtime:
+            raise Denied()
+        settings.store_key(workspace.key_directory / str(user["tenant"]), body.key)
+        return {"ok": True}
+
+    def provider_status(user):
+        if local_owner or not workspace.key_directory or not workspace.runtime:
+            return None
+        try:
+            if settings.read_private(workspace.key_directory / str(user["tenant"])):
+                return "workspace"
+            if settings.gemini_key():
+                return "inherited"
+        except ValueError:
+            return "unreadable"
+        return "missing"
+
     @app.post("/v1/login")
     async def login(body: Login):
         throttle()
@@ -412,6 +457,7 @@ def make_dashboard(
         return {
             "owner": user["name"],
             "open_dashboard": open_dashboard,
+            "provider": provider_status(user),
             "tenant": str(user["tenant"]),
             "sites": [
                 {
@@ -490,6 +536,7 @@ def make_dashboard(
             "name": r["name"],
             "website": r["website"],
             "sources": r["sources"],
+            "connections": source_admin.describe(workspace, scope, r),
             "routes": suggestions(r["mapped"]) if r["stage"] == "review" else {},
             "source_warning": " ".join(
                 filter(
@@ -629,6 +676,20 @@ def make_dashboard(
     def revoke(bot: UUID, body: Capability, user=require_owner):
         scope = Scope(user["tenant"], bot)
         workspace.change(scope, body.revision, user["name"], "revoke", candidate=body.id)
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/contracts")
+    def manage_source(bot: UUID, body: SourceEdit, user=require_owner):
+        scope = Scope(user["tenant"], bot)
+        source_admin.edit(workspace, scope, user["name"], body)
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/service")
+    def manage_identity(bot: UUID, body: ServiceEdit, user=require_owner):
+        if local_owner:
+            raise Denied()
+        scope = Scope(user["tenant"], bot)
+        source_admin.authenticate(workspace, scope, user["name"], body)
         return detail(scope)
 
     @app.post("/v1/bots/{bot}/sources")
