@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers, MutableHeaders
 
+from . import installation
 from .chat import answer
 from .contracts import MAX_PROJECTION
 from .pathways import ChainRelease, suggestions
@@ -34,6 +35,14 @@ class Input(BaseModel):
 
 class Login(Input):
     password: str = Field(min_length=1, max_length=256)
+
+
+class Password(Input):
+    password: str = Field(min_length=12, max_length=256)
+
+
+class ChangePassword(Password):
+    current: str = Field(min_length=1, max_length=256)
 
 
 class Document(Input):
@@ -72,6 +81,11 @@ class Create(Input):
 
 class Revision(Input):
     revision: int = Field(ge=1)
+
+
+class Installation(Revision):
+    action: Literal["start", "verify", "disconnect"]
+    origin: str = Field(default="", max_length=300)
 
 
 class Publication(Revision):
@@ -250,6 +264,7 @@ def make_dashboard(
     *,
     start_worker=True,
     open_dashboard=False,
+    allow_setup=False,
 ):
     local_owner = None
     if open_dashboard:
@@ -320,8 +335,7 @@ def make_dashboard(
 
     require_owner = Depends(owner)
 
-    @app.post("/v1/login")
-    async def login(body: Login):
+    def throttle():
         if local_owner:
             raise HTTPException(404)
         now = monotonic()
@@ -330,7 +344,46 @@ def make_dashboard(
         if len(login_failures) >= 8:
             raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
         login_failures.append(now)
-        token = await asyncio.to_thread(workspace.login, owner_name, body.password)
+
+    def can_setup(request):
+        if (
+            not allow_setup
+            or local_owner
+            or urlsplit(base).hostname != "127.0.0.1"
+            or not request.client
+            or request.client.host != "127.0.0.1"
+        ):
+            return False
+        with workspace.connect() as db:
+            return not db.execute("SELECT 1 FROM bm_owner LIMIT 1").fetchone()
+
+    @app.get("/v1/setup")
+    def setup_state(request: Request):
+        return {"available": can_setup(request)}
+
+    @app.post("/v1/setup")
+    async def setup(body: Password, request: Request):
+        if not can_setup(request):
+            raise Denied()
+        throttle()
+        await asyncio.to_thread(workspace.create_owner, owner_name, body.password)
+        return await sign_in(body.password)
+
+    @app.post("/v1/password")
+    async def change_password(body: ChangePassword, user=require_owner):
+        throttle()
+        await asyncio.to_thread(
+            workspace.change_password, user["tenant"], body.current, body.password
+        )
+        return await sign_in(body.password)
+
+    @app.post("/v1/login")
+    async def login(body: Login):
+        throttle()
+        return await sign_in(body.password)
+
+    async def sign_in(password):
+        token = await asyncio.to_thread(workspace.login, owner_name, password)
         if not token:
             raise HTTPException(401, "Sign-in failed")
         response = JSONResponse({"owner": owner_name})
@@ -456,14 +509,36 @@ def make_dashboard(
             "versions": workspace.versions(scope),
             "error": r["error"],
             "widget_url": f"{base}/widget/{scope.bot}" if public else None,
-            "embed": f'<script defer src="{base}/embed.js" data-bot="{scope.bot}"></script>'
-            if public
+            "installation": {
+                "origin": r["installation"]["origin"],
+                "verified": installation.active(r["installation"]),
+            }
+            if r["installation"]
+            else None,
+            "embed": installation.snippet(base, scope.bot, r["installation"])
+            if public and (r["installation"] or r["website"] in workspace.sites)
             else None,
             # Never send a viewer invitation to an arbitrary registered website.
             "host_url": f"{r['website']}/?bot={scope.bot}#bm-invite={workspace.invite(scope, r['published_revision'], r['website'])}"
             if public and r["website"] in workspace.sites
             else None,
         }
+
+    @app.post("/v1/bots/{bot}/installation")
+    def install(bot: UUID, body: Installation, user=require_owner):
+        if local_owner:
+            raise Denied()
+        scope = Scope(user["tenant"], bot)
+        installation.change(
+            workspace, scope, user["name"], base, body.revision, body.action, body.origin
+        )
+        return detail(scope)
+
+    @app.post("/v1/bots/{bot}/invite")
+    def invitation(bot: UUID, body: Revision, user=require_owner):
+        if local_owner:
+            raise Denied()
+        return installation.invite_link(workspace, Scope(user["tenant"], bot), body.revision)
 
     @app.post("/v1/sites")
     def register_site(body: Website, user=require_owner):
@@ -732,15 +807,19 @@ def make_dashboard(
     def widget(bot: UUID):
         with workspace.connect() as db:
             row = db.execute(
-                "SELECT website FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL",
+                "SELECT website,installation FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL",
                 (bot,),
             ).fetchone()
         if not row:
             raise Missing()
+        allowed = [row["website"]] if row["website"] in workspace.sites else []
+        if installation.active(row["installation"]):
+            allowed.append(row["installation"]["origin"])
+        hosts = " ".join(allowed)
         return FileResponse(
             assets / "index.html",
             headers={
-                "Content-Security-Policy": f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' {row['website']}; object-src 'none'; base-uri 'none'"
+                "Content-Security-Policy": f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' {hosts}; object-src 'none'; base-uri 'none'"
             },
         )
 

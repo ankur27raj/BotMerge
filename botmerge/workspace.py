@@ -85,22 +85,41 @@ class Workspace:
         with self.connect() as db:
             db.execute(Path(__file__).with_name("workspace.sql").read_text())
 
-    def create_owner(self, name: str, password: str):
+    @staticmethod
+    def password_hash(password: str):
         if len(password) < 12:
             raise ValueError("Use at least 12 characters")
         kdf = Argon2id(
             salt=secrets.token_bytes(16), length=32, iterations=3, lanes=1, memory_cost=65536
         )
-        encoded = kdf.derive_phc_encoded(password.encode())
+        return kdf.derive_phc_encoded(password.encode())
+
+    def create_owner(self, name: str, password: str):
+        encoded = self.password_hash(password)
         with self.connect() as db:
-            db.execute(
-                "INSERT INTO bm_owner VALUES (%s,%s,%s) ON CONFLICT(name) DO NOTHING",
+            created = db.execute(
+                "INSERT INTO bm_owner VALUES (%s,%s,%s) ON CONFLICT(name) DO NOTHING RETURNING tenant",
                 (uuid4(), name, encoded),
             )
+            if not created.fetchone():
+                raise Conflict("Workspace already configured. Sign in to continue.")
+
+    def change_password(self, tenant, current, replacement):
+        encoded = self.password_hash(replacement)
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT password_hash FROM bm_owner WHERE tenant=%s FOR UPDATE", (tenant,)
+            ).fetchone()
+            try:
+                Argon2id.verify_phc_encoded(current.encode(), row["password_hash"])
+            except InvalidKey:
+                raise Denied("Invalid password") from None
+            db.execute("UPDATE bm_owner SET password_hash=%s WHERE tenant=%s", (encoded, tenant))
+            db.execute("DELETE FROM bm_session WHERE tenant=%s", (tenant,))
 
     def login(self, name: str, password: str) -> str | None:
         with self.connect() as db:
-            row = db.execute("SELECT * FROM bm_owner WHERE name=%s", (name,)).fetchone()
+            row = db.execute("SELECT * FROM bm_owner WHERE name=%s FOR SHARE", (name,)).fetchone()
             if not row:
                 return None
             try:
@@ -1009,10 +1028,14 @@ class Workspace:
             )
             self.event(db, scope, revision + 1, actor, action, detail)
 
-    def invite(self, scope, revision, website):
+    def invite(self, scope, revision, website, *, installation=None):
         expires = int(time.time()) + 600
         token = f"{expires}.{secrets.token_urlsafe(24)}"
+        if installation:
+            token = "site." + token
         payload = f"embed|{scope.tenant}|{scope.bot}|{revision}|{website}|{token}"
+        if installation:
+            payload += "|" + installation
         signature = hmac.digest(self.invite_key, payload.encode(), "sha256").hex()
         return f"{token}.{signature}"
 
@@ -1021,14 +1044,23 @@ class Workspace:
     ):
         with self.connect() as db:
             row = db.execute(
-                "SELECT tenant,website,published_revision FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL FOR SHARE",
+                "SELECT tenant,website,published_revision,installation FROM bm_workspace WHERE bot=%s AND published_revision IS NOT NULL FOR SHARE",
                 (bot,),
             ).fetchone()
             if not row:
                 raise Missing()
             scope = Scope(row["tenant"], bot)
+            installation = None
+            website = row["website"]
             if invite:
-                parts = invite.split(".")
+                external = invite.startswith("site.")
+                if external:
+                    host = row["installation"]
+                    if host.get("until", 0) <= time.time():
+                        raise Denied("Site verification required")
+                    installation = host["proof"]
+                    website = host["origin"]
+                parts = invite.removeprefix("site.").split(".")
                 if (
                     len(parts) != 3
                     or not parts[0].isdigit()
@@ -1037,7 +1069,11 @@ class Workspace:
                 ):
                     raise Denied("Invitation expired")
                 token, signature = invite.rsplit(".", 1)
-                payload = f"embed|{scope.tenant}|{bot}|{row['published_revision']}|{row['website']}|{token}"
+                payload = (
+                    f"embed|{scope.tenant}|{bot}|{row['published_revision']}|{website}|{token}"
+                )
+                if installation:
+                    payload += "|" + installation
                 expected = hmac.digest(self.invite_key, payload.encode(), "sha256").hex()
                 if not signature.isascii() or not hmac.compare_digest(expected, signature):
                     raise Denied("Invalid invitation")
@@ -1051,9 +1087,9 @@ class Workspace:
             session = secrets.token_urlsafe(32)
             db.execute("DELETE FROM bm_viewer WHERE expires_at<=now()")
             receipt = db.execute(
-                """INSERT INTO bm_viewer VALUES (%s,%s,%s,%s,now()+interval '20 minutes')
+                """INSERT INTO bm_viewer(digest,invite_digest,tenant,bot,expires_at,installation) VALUES (%s,%s,%s,%s,now()+interval '20 minutes',%s)
                 ON CONFLICT DO NOTHING RETURNING tenant""",
-                (self.digest(session), self.digest(invite), scope.tenant, bot),
+                (self.digest(session), self.digest(invite), scope.tenant, bot, installation),
             ).fetchone()
             if not receipt:
                 raise Denied("Invitation already used")

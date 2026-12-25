@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import {
   api,
@@ -20,54 +19,7 @@ import { Alert, Brand, Status } from "./common";
 import { Onboarding } from "./onboarding";
 import { readDocuments } from "./documents";
 
-function Login({ signedIn }: { signedIn: (a: Account) => void }) {
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api("/v1/login", { password });
-      signedIn(await api<Account>("/v1/me"));
-    } catch (err) {
-      setError(textError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="login">
-      <section className="login-brand">
-        <Brand />
-        <div>
-          <h1>Your bots</h1>
-          <p>Sign in to create and manage your bots.</p>
-        </div>
-      </section>
-      <form onSubmit={submit} className="login-form">
-        <h2>Sign in</h2>
-        <label>
-          Owner password
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <Alert message={error} />
-        <button type="submit" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-    </main>
-  );
-}
-
-type Mutation = (path: string, body: Record<string, unknown>) => Promise<void>;
+import {Login, PasswordForm, Installation, type Mutation} from "./access";
 
 function ProposalCard({
   p,
@@ -362,7 +314,7 @@ function BotView({
   const operation = useRef(false);
   const [source, setSource] = useState("");
   const [authorized, setAuthorized] = useState(false);
-  const [copied, setCopied] = useState(false);
+
   const path = "/v1/bots/" + encodeURIComponent(id);
   const refresh = useCallback(async () => {
     const value = await api<Detail>(path);
@@ -596,27 +548,7 @@ function BotView({
                 Unpublish
               </button>
             )}
-            {bot.embed && (
-              <>
-                <label className="snippet">
-                  Embed snippet
-                  <textarea readOnly rows={4} value={bot.embed} />
-                </label>
-                <button
-                  className="secondary"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(bot.embed!);
-                      setCopied(true);
-                    } catch {
-                      setError("Select and copy the embed snippet.");
-                    }
-                  }}
-                >
-                  {copied ? "Copied" : "Copy snippet"}
-                </button>
-              </>
-            )}
+            {bot.published && <Installation key={bot.revision} bot={bot} account={account} mutate={mutate} busy={busy}/>}
             {webLink(bot.host_url ?? bot.widget_url) && bot.published && (
               <a
                 className="visit"
@@ -712,6 +644,7 @@ function BotDialog({
 }
 
 export function Dashboard() {
+  const [changing, setChanging]=useState(false);
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [bots, setBots] = useState<Summary[]>();
@@ -719,6 +652,7 @@ export function Dashboard() {
   const [creating, setCreating] = useState(location.hash === "#new");
 
   const expired = useCallback(() => {
+    setChanging(false);
     setAccount(null);
     setBots(undefined);
     setSelected(undefined);
@@ -799,7 +733,9 @@ export function Dashboard() {
           <a href="#list" aria-label="BotMerge home">
             <Brand />
           </a>
-          {!account.open_dashboard && <button
+          {!account.open_dashboard && <div className="owner-actions">
+          <button className="signout" onClick={()=>setChanging(true)}>Change password</button>
+          <button
             className="signout"
             onClick={async () => {
               try {
@@ -812,9 +748,10 @@ export function Dashboard() {
             }}
           >
             Sign out
-          </button>}
+          </button></div>}
         </div>
       </header>
+      {changing&&<BotDialog close={()=>setChanging(false)}><PasswordForm close={()=>setChanging(false)}/></BotDialog>}
       <main className="shell content">
         <Alert message={error} />
         {creating ? (

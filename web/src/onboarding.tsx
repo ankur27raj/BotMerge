@@ -30,7 +30,7 @@ const fields = [
 
 const isSpec = (file: File) => /\.(json|ya?ml)$/i.test(file.name);
 
-function sourceURL(value: string, label: string, account: Account) {
+export function sourceURL(value: string, label: string, account: Account) {
   const input = value.trim();
   if (!input) return;
   let url: URL;
@@ -58,7 +58,7 @@ function sourceURL(value: string, label: string, account: Account) {
   return url;
 }
 
-async function validateFiles(files: File[]) {
+export async function validateFiles(files: File[]) {
   if (files.filter(isSpec).length > 1)
     throw new Error("Choose one API specification at a time.");
   if (files.filter((file) => !isSpec(file)).length > 3)

@@ -56,6 +56,10 @@ export function Chat({ botId }: { botId: string }) {
         "",
         location.pathname + location.search,
       );
+    if (window.parent !== window && !invite) {
+      setError("Open the private visitor link from the site owner to start chat.");
+      return;
+    }
     let active = true;
     api<{ token: string }>(
       "/v1/widget/" + encodeURIComponent(botId) + "/sessions",

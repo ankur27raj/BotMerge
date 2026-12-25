@@ -840,3 +840,13 @@ fieldset {
   padding: 5px;
   overflow-wrap: anywhere;
 }
+.access-form { max-width: 28rem; margin: auto; }
+.controls { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.controls textarea { font: .82rem/1.45 monospace; }
+.controls h3, .controls p, .controls label { margin: 0; }
+.controls details { margin-block: .8rem; }
+.controls summary { cursor: pointer; font-weight: 600; }
+.controls form { padding-block: .6rem; }
+.controls .help { font-size: .9rem; line-height: 1.5; }
+.owner-actions { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; justify-content:flex-end; }
+@media (max-width:520px){.owner-actions {gap:.25rem;}.owner-actions button{font-size:.78rem;padding:.4rem;}}

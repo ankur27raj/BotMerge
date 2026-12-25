@@ -969,3 +969,68 @@ def test_passwordless_dashboard_is_local_and_tenant_scoped(setup, tmp_path):
             assert (await client.get("/v1/me")).status_code == 403
 
     asyncio.run(check())
+
+
+def test_verified_installation_revokes_links_sessions_and_passwords(setup, tmp_path, monkeypatch):
+    from botmerge import installation
+
+    w, _, actor, tenant, session = setup
+    site = next(iter(w.sites))
+    scope = w.create(tenant, "Site", site, [], actor)
+    assert w.work_one() and w.work_one()
+    w.change(scope, w.get(scope)["revision"], actor, "publish")
+    host = "https://partner.example"
+    base = "http://127.0.0.1:8790"
+    (tmp_path / "assets").mkdir()
+    app = make_dashboard(w, base, actor, "", {}, {}, tmp_path, start_worker=False, allow_setup=True)
+    path = f"/v1/bots/{scope.bot}"
+    current = w.get(scope)["revision"]
+    page = [b"<html>not installed</html>"]
+
+    def fetch(origin, resource, media, **kw):
+        assert origin.url == host and resource == "/"
+        return page[0]
+
+    monkeypatch.setattr(installation, "fetch", fetch)
+    from urllib.robotparser import RobotFileParser
+
+    rules = RobotFileParser()
+    rules.parse([])
+    monkeypatch.setattr(installation, "robots", lambda _: rules)
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=base, headers={"origin": base}
+        ) as c:
+            assert not (await c.get("/v1/setup")).json()["available"]
+            assert (await c.post("/v1/setup", json={"password": str(uuid4())})).status_code == 403
+            start = {"action": "start", "origin": host, "revision": current}
+            url = path + "/installation"
+            assert (await c.post(url, json=start)).status_code == 401
+            c.cookies.set("bm_owner_session", session)
+            detail = (await c.post(url, json=start)).json()
+            rev = detail["revision"]
+            assert (await c.post(path + "/invite", json={"revision": rev})).status_code == 409
+            verify = {"action": "verify", "revision": rev}
+            assert (await c.post(url, json=verify)).status_code == 409
+            page[0] = detail["embed"].encode()
+            detail = (await c.post(url, json=verify)).json()
+            rev = detail["revision"]
+            assert detail["installation"]["verified"]
+
+            async def invite():
+                response = await c.post(path + "/invite", json={"revision": rev})
+                return response.json()["url"].split("#bm-invite=")[1]
+
+            first, second = await invite(), await invite()
+            visitor = w.admit_viewer(scope.bot, first, "")
+            with pytest.raises(Denied):
+                w.admit_viewer(scope.bot, first, "")
+            assert w.viewer(scope.bot, visitor) == scope
+            assert (await c.post(url, json={"action": "disconnect", "revision": rev})).is_success
+            with pytest.raises(Denied):
+                w.viewer(scope.bot, visitor)
+            with pytest.raises(Denied):
+                w.admit_viewer(scope.bot, second, "")
+
+    asyncio.run(check())

@@ -77,6 +77,7 @@ def platform(
     start_worker=True,
     clinic=False,
     open_dashboard=False,
+    first_run=False,
 ):
     configure_agent_logging()
     assets = ROOT / "web" / "dist"
@@ -116,7 +117,9 @@ def platform(
         owner_name = "Workspace owner"
         with workspace.connect() as conn:
             owner = conn.execute("SELECT 1 FROM bm_owner WHERE name=%s", (owner_name,)).fetchone()
-        if not owner:
+        if not owner and (
+            not first_run or open_dashboard or os.environ.get("BOTMERGE_OWNER_PASSWORD")
+        ):
             password = os.environ.get("BOTMERGE_OWNER_PASSWORD") or private_value(
                 root / "owner-password"
             )
@@ -134,6 +137,7 @@ def platform(
             assets,
             start_worker=start_worker,
             open_dashboard=open_dashboard,
+            allow_setup=first_run and not open_dashboard,
         )
         yield app, workspace
 
@@ -151,11 +155,9 @@ def main():
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535 - (3 if args.clinic else 2):
         parser.error("Choose an unprivileged port with the following fixture ports available")
-    with platform(
-        args.data.resolve(), args.port, clinic=args.clinic, open_dashboard=not args.require_password
-    ) as (app, _):
+    with platform(args.data.resolve(), args.port, clinic=args.clinic, first_run=True) as (app, _):
         print(f"Dashboard: http://127.0.0.1:{args.port}/", flush=True)
-        if args.require_password and (args.data / "owner-password").exists():
+        if (args.data / "owner-password").exists():
             print(
                 f"Local sign-in password file: {args.data.resolve() / 'owner-password'}", flush=True
             )

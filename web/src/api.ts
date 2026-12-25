@@ -65,6 +65,7 @@ export interface Detail extends Summary {
   published_revision?: number;
   active_tools?: {name:string;id:string}[];
   widget_url?: string | null;
+  installation?: { origin:string; verified:boolean } | null;
   embed?: string | null;
   host_url?: string | null;
 }
