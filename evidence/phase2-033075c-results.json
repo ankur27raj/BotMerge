@@ -1,0 +1,911 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "frozen": "033075c1d5bf339da4331a6ffc1ed8ef752e65d7",
+  "dataset": "northline-v1",
+  "usage_columns": [
+    "stage",
+    "outcome",
+    "provider_http_error",
+    "category",
+    "ms",
+    "prompt",
+    "output",
+    "thoughts",
+    "total"
+  ],
+  "turn_columns": [
+    "id",
+    "http",
+    "mode",
+    "ms",
+    "render_ms",
+    "upstream_calls",
+    "failed_checks"
+  ],
+  "admission_columns": [
+    "group",
+    "session_ms",
+    "host_to_widget_ms",
+    "owner_api_http"
+  ],
+  "runs": [
+    {
+      "run": "run-1",
+      "input": "website",
+      "stage": "failed",
+      "passages": 12,
+      "diagnostics": [],
+      "review_events": [
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 2022,
+          "n": 1
+        },
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 2566,
+          "n": 2
+        },
+        {
+          "event": "stopped",
+          "stage": "basic",
+          "error": "Error",
+          "n": 2
+        }
+      ],
+      "unattempted": [
+        "b1",
+        "b2",
+        "b3",
+        "b4",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "w1",
+        "w2",
+        "w3",
+        "w4",
+        "w5"
+      ],
+      "fixture_updates": 0,
+      "first_read_ms": null,
+      "usage": [
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          1482,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          1872,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "tokens_reported": 0,
+      "admissions": [],
+      "upstream_count": 0,
+      "cache_misses": [
+        0,
+        0
+      ],
+      "sessions": 0,
+      "plan_events": [],
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            1,
+            6
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [],
+          "conflict_sources": 2,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            8,
+            3,
+            2
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "turns": [],
+      "completed": 0
+    },
+    {
+      "run": "run-2",
+      "input": "website",
+      "stage": "failed",
+      "passages": 12,
+      "diagnostics": [
+        "understand:267:ValueError",
+        "_step:659:ValueError",
+        "understand:267:ValueError",
+        "_step:659:ValueError"
+      ],
+      "review_events": [
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 51,
+          "n": 2
+        },
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 1555,
+          "n": 3
+        },
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 1041,
+          "n": 4
+        },
+        {
+          "event": "stopped",
+          "stage": "basic",
+          "error": "Error",
+          "n": 4
+        }
+      ],
+      "unattempted": [
+        "b1",
+        "b2",
+        "b3",
+        "b4",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "w1",
+        "w2",
+        "w3",
+        "w4",
+        "w5"
+      ],
+      "fixture_updates": 0,
+      "first_read_ms": null,
+      "usage": [
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          1003,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          808,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "tokens_reported": 0,
+      "admissions": [],
+      "upstream_count": 0,
+      "cache_misses": [
+        0,
+        0
+      ],
+      "sessions": 0,
+      "plan_events": [],
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            1,
+            6
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [],
+          "conflict_sources": 2,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            8,
+            3,
+            2
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "turns": [],
+      "completed": 0
+    },
+    {
+      "run": "run-3",
+      "input": "website",
+      "stage": "failed",
+      "passages": 12,
+      "diagnostics": [
+        "understand:267:ValueError",
+        "_step:659:ValueError",
+        "understand:267:ValueError",
+        "_step:659:ValueError"
+      ],
+      "review_events": [
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 47,
+          "n": 4
+        },
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 1558,
+          "n": 5
+        },
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 1558,
+          "n": 6
+        },
+        {
+          "event": "stopped",
+          "stage": "basic",
+          "error": "Error",
+          "n": 6
+        }
+      ],
+      "unattempted": [
+        "b1",
+        "b2",
+        "b3",
+        "b4",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "w1",
+        "w2",
+        "w3",
+        "w4",
+        "w5"
+      ],
+      "fixture_updates": 0,
+      "first_read_ms": null,
+      "usage": [
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          949,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          1334,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "tokens_reported": 0,
+      "admissions": [],
+      "upstream_count": 0,
+      "cache_misses": [
+        0,
+        0
+      ],
+      "sessions": 0,
+      "plan_events": [],
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            1,
+            6
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [],
+          "conflict_sources": 2,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            8,
+            3,
+            2
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "turns": [],
+      "completed": 0
+    },
+    {
+      "run": "run-4",
+      "input": "website",
+      "stage": "published",
+      "passages": 12,
+      "diagnostics": [],
+      "review_events": [
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 48,
+          "n": 6
+        },
+        {
+          "event": "review",
+          "stage": "basic",
+          "ms": 2577,
+          "n": 7
+        },
+        {
+          "event": "published",
+          "stage": "basic",
+          "ms": 8509,
+          "n": 7
+        },
+        {
+          "event": "review",
+          "stage": "mapping",
+          "ms": 1700,
+          "n": 11
+        },
+        {
+          "event": "decision",
+          "key": "GET /places",
+          "action": "Approve",
+          "n": 11
+        },
+        {
+          "event": "decision",
+          "key": "GET /cohorts/{cohort}/schedule",
+          "action": "Approve",
+          "n": 11
+        },
+        {
+          "event": "published",
+          "stage": "mapping",
+          "ms": 1990,
+          "n": 11
+        }
+      ],
+      "unattempted": [],
+      "fixture_updates": 1,
+      "first_read_ms": 16114,
+      "usage": [
+        [
+          "profile",
+          "response",
+          null,
+          null,
+          2111,
+          574,
+          685,
+          null,
+          1259
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1576,
+          1819,
+          32,
+          null,
+          1851
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          775,
+          1914,
+          26,
+          null,
+          1940
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1319,
+          1883,
+          10,
+          null,
+          1893
+        ],
+        [
+          "mapping",
+          "response",
+          null,
+          null,
+          1236,
+          820,
+          268,
+          null,
+          1088
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          770,
+          2177,
+          15,
+          null,
+          2192
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1118,
+          2218,
+          29,
+          null,
+          2247
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          834,
+          2277,
+          37,
+          null,
+          2314
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          776,
+          2347,
+          17,
+          null,
+          2364
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          841,
+          2254,
+          11,
+          null,
+          2265
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          836,
+          2205,
+          17,
+          null,
+          2222
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          880,
+          2266,
+          28,
+          null,
+          2294
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1056,
+          2372,
+          17,
+          null,
+          2389
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          879,
+          2411,
+          17,
+          null,
+          2428
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          834,
+          2349,
+          28,
+          null,
+          2377
+        ]
+      ],
+      "tokens_reported": 31123,
+      "admissions": [
+        [
+          "b",
+          4,
+          180,
+          401
+        ],
+        [
+          "c",
+          4,
+          100,
+          401
+        ],
+        [
+          "w",
+          4,
+          103,
+          401
+        ]
+      ],
+      "upstream_count": 7,
+      "cache_misses": [
+        2,
+        2
+      ],
+      "sessions": 3,
+      "plan_events": [],
+      "profile_counts": {
+        "facts": 7,
+        "terminology": 1,
+        "journeys": 1,
+        "gaps": 2
+      },
+      "linked_qualifications": 1,
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            6,
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [],
+          "conflict_sources": 2,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            8,
+            3,
+            2
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "covered_facts": [
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "invented_gaps": [],
+      "operations": {
+        "GET /places": {
+          "status": "candidate",
+          "fields": [
+            "open_places"
+          ],
+          "inputs": [
+            {
+              "name": "cohort",
+              "location": "query",
+              "required": true
+            }
+          ]
+        },
+        "GET /enrollment": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "GET /admin/roster": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "POST /applications": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "GET /reserve/{cohort}": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": [
+            {
+              "name": "cohort",
+              "location": "path",
+              "required": true
+            }
+          ]
+        },
+        "GET /cohorts/{cohort}/schedule": {
+          "status": "candidate",
+          "fields": [
+            "schedule.delivery_mode",
+            "schedule.intake_date"
+          ],
+          "inputs": [
+            {
+              "name": "cohort",
+              "location": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "precise_dispositions": 6,
+      "turns": [
+        [
+          "b1",
+          200,
+          "static",
+          1645,
+          1663,
+          0,
+          []
+        ],
+        [
+          "b2",
+          200,
+          "static",
+          833,
+          842,
+          0,
+          []
+        ],
+        [
+          "b3",
+          200,
+          "abstain",
+          56,
+          63,
+          0,
+          []
+        ],
+        [
+          "b4",
+          200,
+          "abstain",
+          1407,
+          1415,
+          0,
+          []
+        ],
+        [
+          "c1",
+          200,
+          "clarify",
+          844,
+          863,
+          0,
+          []
+        ],
+        [
+          "c2",
+          200,
+          "live",
+          1180,
+          1187,
+          1,
+          []
+        ],
+        [
+          "c3",
+          200,
+          "live",
+          915,
+          921,
+          1,
+          []
+        ],
+        [
+          "c4",
+          200,
+          "live",
+          842,
+          849,
+          1,
+          []
+        ],
+        [
+          "c5",
+          200,
+          "abstain",
+          917,
+          924,
+          0,
+          []
+        ],
+        [
+          "w1",
+          200,
+          "live",
+          915,
+          930,
+          1,
+          []
+        ],
+        [
+          "w2",
+          200,
+          "live",
+          953,
+          959,
+          1,
+          []
+        ],
+        [
+          "w3",
+          200,
+          "live",
+          1122,
+          1127,
+          1,
+          [
+            "mode",
+            "values",
+            "website"
+          ]
+        ],
+        [
+          "w4",
+          200,
+          "live",
+          962,
+          968,
+          1,
+          [
+            "mode",
+            "dispatch"
+          ]
+        ],
+        [
+          "w5",
+          200,
+          "static",
+          914,
+          921,
+          0,
+          []
+        ]
+      ],
+      "completed": 12,
+      "median_p95_ms": [
+        916.0,
+        1645
+      ]
+    }
+  ]
+}

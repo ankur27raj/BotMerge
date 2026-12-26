@@ -40,6 +40,31 @@ def test_adk_selection_is_local_and_cannot_replace_an_existing_parameter(use_jso
     assert set(cfg["input_schema"]["properties"]) == {"answer_fields"}
 
 
+@pytest.mark.parametrize("use_json", [False, True])
+def test_evidence_selector_does_not_override_contract_or_appear_without_evidence(use_json):
+    schema = {"type": "object", "properties": {"also_cite": {"type": "string"}}}
+    cfg = {"input_schema": schema, "fields": ["count"]}
+    decl = types.FunctionDeclaration(name="inspect")
+    if use_json:
+        decl.parameters_json_schema = schema
+    else:
+        decl.parameters = types.Schema.model_validate(schema)
+    request = SimpleNamespace(
+        config=types.GenerateContentConfig(tools=[types.Tool(function_declarations=[decl])])
+    )
+
+    def params():
+        obj = request.config.tools[0].function_declarations[0]
+        return obj.parameters_json_schema if use_json else obj.parameters.model_dump()
+
+    declare_selections(request, {"inspect": (None, cfg)})
+    assert "_also_cite" not in params()["properties"]
+    declare_selections(request, {"inspect": (None, cfg)}, evidence=[0, 7])
+    assert params()["properties"]["_also_cite"]["enum"] == ["none", "0", "7"]
+    assert params()["required"] == ["_also_cite"]
+    assert "_also_cite" not in schema["properties"]
+
+
 @pytest.mark.parametrize("invalid", [None, [], "id", ["unknown"], ["id", "id"], ["id", {}]])
 def test_invalid_multi_field_choice_never_falls_back_to_all(invalid):
     assert not select_fields(CONFIG, invalid)

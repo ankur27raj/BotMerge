@@ -16,6 +16,13 @@ from .contracts import compile_read, deref, selector_query
 from .policy import Registry, Scope
 from .transport import Origin, check_path, fetch
 
+# Common restricted operation terms. Keep these words visible in sanitized
+# visitor requests too, so an instruction cannot turn into a noun-only query.
+RESTRICTED_TERMS = frozenset(
+    {"cancel", "reserve", "reset", "export", "delete", "admin", "hold", "increment", "increments"}
+)
+_RESTRICTED = re.compile(r"\b(?:" + "|".join(sorted(RESTRICTED_TERMS)) + r")\b")
+
 
 def words(text: str) -> set[str]:
     stop = {
@@ -144,7 +151,7 @@ def discover(
             summary = op.get("summary", "")
             description = op.get("description", "")
             text = f"{path} {summary} {description}".lower()
-            if re.search(r"\b(cancel|reserve|reset|export|delete|admin|hold|increments?)\b", text):
+            if _RESTRICTED.search(text):
                 result.append(
                     excluded("Documented operation indicates restricted or changing behavior")
                 )

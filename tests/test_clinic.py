@@ -118,6 +118,18 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                     [read, types.Part.from_function_call(name="clarify_reference", args={})],
                     [read, read, citation],
                     [citation, read],
+                    [
+                        types.Part.from_function_call(
+                            name="calendar_availability",
+                            args={**read.function_call.args, "also_cite": str(hours["id"])},
+                        )
+                    ],
+                    [
+                        types.Part.from_function_call(
+                            name="calendar_availability",
+                            args={**read.function_call.args, "also_cite": "10000"},
+                        )
+                    ],
                 ][len(packets) - 3]
             elif "why" in terms:
                 parts = [types.Part.from_function_call(name="decline", args={})]
@@ -241,7 +253,7 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
             assert ask(question)["kind"] == "abstain"
             assert ask(question)["kind"] == "clarify"
             assert not reads
-            for count in (1, 2):
+            for count in (1, 2, 3):
                 reply = ask(question)
                 assert reply["kind"] == "combined"
                 assert "09:15" in reply["answer"] and "eight" in reply["answer"]
@@ -252,6 +264,10 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                     clinic + "/hours",
                 }
                 assert len(reads) == count
+                assert "also_cite" not in reads[-1]
+            rejected = viewer.post(widget + "/messages", json={"question": question})
+            assert rejected.is_error and len(reads) == 3
+            assert "also_cite" not in str(packets[-1]["request_history"])
             return
 
         first = ask("Which appointment slots are available on 2026-12-14?")
@@ -374,3 +390,10 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
         serialized = repr([first, second, packets, events])
         assert "fixture-private" not in serialized and "internal_note" not in serialized
         assert "11:25" not in repr([packets, events])
+
+
+def test_redaction_retains_restricted_action_without_disclosing_unrecognized_terms():
+    from botmerge.runtime import _SYNTAX
+
+    terms, _ = permitted_terms("Cancel my confidentialwidget request", _SYNTAX, {})
+    assert terms == ["cancel", "my", "request"]

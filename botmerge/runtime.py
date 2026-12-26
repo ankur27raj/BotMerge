@@ -18,7 +18,7 @@ from sqlalchemy import URL
 
 from . import pathways, planning, public_search
 from .contracts import iso_date
-from .discovery import words
+from .discovery import RESTRICTED_TERMS, words
 from .inference import PROMPTS
 from .knowledge import knowledge_selection
 from .policy import DelegatedRelease, Denied, TurnAccess, ViewerAccess
@@ -32,13 +32,16 @@ _TERM = re.compile(
 
 # Common grammatical and referential words preserve intent while unknown visitor
 # text stays private. This vocabulary never selects tools or authorizes arguments.
-_SYNTAX = frozenset(
-    "a an the i me my you it there here all that this those these them they and or but not also "  # noqa: SIM905
-    "same another other instead with without change keep switch back again repeat "
-    "previous earlier last latest first second latter former one ones both either neither "
-    "next now then only except for from to as at in of on what about how which when "
-    "where why who whose does did do much many request requests option options "
-    "can could would should is was are were show use please".split()
+_SYNTAX = (
+    frozenset(
+        "a an the i me my you it there here all that this those these them they and or but not also "  # noqa: SIM905
+        "same another other instead with without change keep switch back again repeat "
+        "previous earlier last latest first second latter former one ones both either neither "
+        "next now then only except for from to as at in of on what about how which when "
+        "where why who whose does did do much many request requests option options "
+        "can could would should is was are were show use please create submit update remove send modify add".split()
+    )
+    | RESTRICTED_TERMS
 )
 
 
@@ -384,12 +387,12 @@ class Runtime:
         def prepare(callback_context, llm_request):
             # ADK session state contains only completed request descriptors. Keep earlier
             # knowledge text, provider prose, credentials and tool results out of context.
-            declare_selections(llm_request, entries, matched)
             history.extend(callback_context.state.get(state_key, [])[-3:])
             for turn in reversed(history):
                 passage = turn.get("passage")
                 if len(selected) < 3 and passage is not None and passage not in selected:
                     selected.append(passage)
+            declare_selections(llm_request, entries, matched, selected)
             packet = {
                 "terms_in_order": terms,
                 "matched_business_terms": matched,
@@ -447,6 +450,8 @@ class Runtime:
             llm_request.contents = [
                 types.Content(role="user", parts=[types.Part.from_text(text=json.dumps(packet))])
             ]
+
+        companion: int | None = None
 
         def check_plan(callback_context, llm_response):
             content = llm_response.content
@@ -636,7 +641,7 @@ class Runtime:
         answer_fields: list[str] = []
 
         def before(tool, args, tool_context):
-            nonlocal ambiguous
+            nonlocal ambiguous, companion
             if tool.name not in entries and tool.name not in {
                 "cite",
                 "lookup_then_read",
@@ -677,6 +682,13 @@ class Runtime:
             used.add(category)
             if category == "live":
                 config = entries[tool.name][1]
+                # This turn-local presentation choice must never reach an MCP
+                # argument, a future request descriptor or the upstream API.
+                source = args.pop(selection_key(config, "also_cite"), "none")
+                if source != "none":
+                    companion = next((i for i in selected if str(i) == source), None)
+                    if companion is None:
+                        raise Denied("Unknown evidence")
                 if any(isinstance(v, str) and v in refs for v in args.values()):
                     ambiguous = True
                     result.update(
@@ -808,6 +820,10 @@ class Runtime:
                 credentials.pop(auth, None)
         if ambiguous:
             return result, revision, None
+        if grant and companion is not None and "local" not in used:
+            # Reuse the same policy expansion and provenance as an explicit
+            # citation. The model selects an ID. Only the server supplies text.
+            cite(companion, page.passages[companion])
         if parts:
             result.update(
                 kind="combined" if len(parts) == 2 else "live" if grant else "static",

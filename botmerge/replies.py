@@ -9,14 +9,13 @@ from .discovery import words
 from .policy import Denied
 
 
-def selection_key(config):
-    key = "answer_fields"
+def selection_key(config, key="answer_fields"):
     while key in config.get("input_schema", {}).get("properties", {}):
         key = "_" + key
     return key
 
 
-def declare_selections(request, entries, matched=()):
+def declare_selections(request, entries, matched=(), evidence=()):
     """Add presentation choices to this model request only, never the cached MCP tools."""
     # Prefer detailed descriptions for the most relevant operations. Every read
     # retains its name, summary, argument schema and selectable result fields.
@@ -39,20 +38,27 @@ def declare_selections(request, entries, matched=()):
                     f" Use for: {usage['use_when']}. Avoid: {usage['avoid_when']}." if usage else ""
                 )
             fields = cfg["fields"]
-            if len(fields) < 2:
+            choices: dict = {}
+            if len(fields) > 1:
+                choices[selection_key(cfg)] = {
+                    "type": "array",
+                    "items": {"type": "string", "enum": fields},
+                    "description": "Only the result fields needed to answer this question, in answer order.",
+                }
+            if evidence:
+                choices[selection_key(cfg, "also_cite")] = {
+                    "type": "string",
+                    "enum": ["none", *map(str, evidence)],
+                    "description": "Evidence ID answering a separate knowledge question in this message. Choose none for a live value alone.",
+                }
+            if not choices:
                 continue
-            key = selection_key(cfg)
-            choice = {
-                "type": "array",
-                "items": {"type": "string", "enum": fields},
-                "description": "Only the result fields needed to answer this question, in answer order.",
-            }
             if declaration.parameters_json_schema is not None:
                 schema = declaration.parameters_json_schema
                 declaration.parameters_json_schema = {
                     **schema,
-                    "properties": {**schema.get("properties", {}), key: choice},
-                    "required": [*schema.get("required", []), key],
+                    "properties": {**schema.get("properties", {}), **choices},
+                    "required": [*schema.get("required", []), *choices],
                 }
             else:
                 params = declaration.parameters or types.Schema(type=types.Type.OBJECT)
@@ -60,9 +66,12 @@ def declare_selections(request, entries, matched=()):
                     update={
                         "properties": {
                             **(params.properties or {}),
-                            key: types.Schema.model_validate(choice),
+                            **{
+                                key: types.Schema.model_validate(choice)
+                                for key, choice in choices.items()
+                            },
                         },
-                        "required": [*(params.required or []), key],
+                        "required": [*(params.required or []), *choices],
                     }
                 )
 
