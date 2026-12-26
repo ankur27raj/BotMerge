@@ -33,9 +33,12 @@ def test_calendar_date_arguments():
         build_target(cfg, {"day": "2026-02-29"})
 
 
-@pytest.mark.parametrize(("standalone", "outage"), [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(
+    ("standalone", "outage", "mixed"),
+    [(False, False, False), (True, False, False), (True, True, False), (False, False, True)],
+)
 def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
-    tmp_path, monkeypatch, standalone, outage
+    tmp_path, monkeypatch, standalone, outage, mixed
 ):
     from botmerge import mcp_runtime
 
@@ -93,7 +96,30 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
             if "repeat" in terms:
                 assert history[-1]["read"]["name"] == "calendar_availability"
                 day = history[-1]["read"]["arguments"]["day"]
-            if "why" in terms:
+            if mixed:
+                read = types.Part.from_function_call(
+                    name="calendar_availability",
+                    args={"day": "2026-12-14", "answer_fields": ["slots[].start"]},
+                )
+                hours = next(
+                    item for item in packet["evidence"] if "reception desk" in item["text"]
+                )
+                citation = types.Part.from_function_call(
+                    name="cite",
+                    args={"passage": hours["id"], "quote": hours["text"]},
+                )
+                other = types.Part.from_function_call(
+                    name="calendar_availability",
+                    args={"day": "2026-12-15", "answer_fields": ["slots[].start"]},
+                )
+                parts = [
+                    [read, other],
+                    [read, types.Part.from_function_call(name="decline", args={})],
+                    [read, types.Part.from_function_call(name="clarify_reference", args={})],
+                    [read, read, citation],
+                    [citation, read],
+                ][len(packets) - 3]
+            elif "why" in terms:
                 parts = [types.Part.from_function_call(name="decline", args={})]
             elif "how" in terms and history[-1].get("missing_parameter"):
                 parts = [types.Part.from_function_call(name="clarify_reference", args={})]
@@ -206,6 +232,27 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
             response = viewer.post(widget + "/messages", json={"question": question})
             response.raise_for_status()
             return response.json()
+
+        if mixed:
+            question = (
+                "Which appointment slots on 2026-12-14 and when does the reception desk open?"
+            )
+            assert ask(question)["kind"] == "clarify"
+            assert ask(question)["kind"] == "abstain"
+            assert ask(question)["kind"] == "clarify"
+            assert not reads
+            for count in (1, 2):
+                reply = ask(question)
+                assert reply["kind"] == "combined"
+                assert "09:15" in reply["answer"] and "eight" in reply["answer"]
+                assert set(reply["citations"]) == {
+                    "calendar_availability",
+                    "Administrative appointment desk",
+                    clinic,
+                    clinic + "/hours",
+                }
+                assert len(reads) == count
+            return
 
         first = ask("Which appointment slots are available on 2026-12-14?")
         assert first["kind"] == "live" and all(

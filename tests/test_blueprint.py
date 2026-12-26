@@ -70,3 +70,58 @@ def test_generation_requires_explicit_profile_sections_with_unknowns_allowed():
     assert not check.is_valid(sparse)
     assert check.is_valid({**sparse, "domain": Domain().model_dump(), "terminology": []})
     assert "kind" in wire["$defs"]["Fact"]["required"]
+
+
+def test_grouped_qualifications_compile_only_after_validating_evidence():
+    from botmerge.inference import ProfileDraft, generation_schema
+
+    texts = (
+        "The shop opens at noon.",
+        "Returns are accepted for thirty days.",
+        "Final sales are excluded.",
+        "Delivery is free.",
+        "Remote areas cost extra.",
+    )
+    page = Page("", texts, "", "digest")
+
+    def statement(i, kind, topic):
+        return {"passage": i, "kind": kind, "topic": topic, "quote": texts[i], "condition": ""}
+
+    groups = [
+        {**statement(0, "fact", "Hours"), "qualifications": []},
+        {
+            **statement(1, "fact", "Returns"),
+            "qualifications": [statement(2, "restriction", "Sales")],
+        },
+        {
+            **statement(3, "rule", "Delivery"),
+            "qualifications": [statement(4, "exception", "Remote")],
+        },
+    ]
+
+    class Output:
+        def generate(self, stage, payload, schema):
+            assert schema is ProfileDraft
+            wire = generation_schema(stage, schema, payload)
+            assert "rule" not in wire["$defs"]["FactGroup"]["properties"]
+            return schema.model_validate({"facts": groups, "journeys": [], "gaps": []})
+
+    result = understand(Output(), page)
+    assert [f.kind for f in result.facts] == ["fact", "rule", "restriction", "rule", "exception"]
+    assert policy_links(result.model_dump()["facts"]) == ((1, 2), (3, 4))
+    assert [f.quote for f in result.facts] == list(texts)
+    groups[1]["qualifications"][0]["quote"] = "unsupported"
+    with pytest.raises(ValueError, match="citation"):
+        understand(Output(), page)
+    groups[1]["qualifications"][0] = statement(2, "restriction", "Sales")
+    groups[1]["qualifications"][0]["condition"] = "invented"
+    with pytest.raises(ValueError, match="condition"):
+        understand(Output(), page)
+    groups[1]["qualifications"][0] = statement(2, "exception", "Sales")
+    groups[1]["kind"] = "exception"
+    with pytest.raises(ValueError, match="policy link"):
+        understand(Output(), page)
+    groups[1]["kind"] = "rule"
+    groups[1]["qualifications"][0]["rule"] = 0
+    with pytest.raises(ValueError):
+        understand(Output(), page)

@@ -40,6 +40,7 @@ class AdkGeneration(Gemini):
         after_tool=None,
         before_tool=None,
         before_model=None,
+        after_model=None,
         after_agent=None,
         conversation=None,
     ):
@@ -73,6 +74,7 @@ class AdkGeneration(Gemini):
             generate_content_config=config,
             before_tool_callback=before_tool,
             before_model_callback=before_model,
+            after_model_callback=after_model,
             after_agent_callback=after_agent,
             after_tool_callback=after_tool,
         )

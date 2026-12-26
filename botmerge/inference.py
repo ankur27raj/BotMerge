@@ -46,29 +46,66 @@ class Term(Strict):
     passage: int = Field(ge=0)
 
 
-class Fact(Strict):
-    kind: Literal["fact", "rule", "exception", "restriction"] = "fact"
+class Statement(Strict):
     condition: str = Field(default="", max_length=200)
-    # Index into the same profile, for an exception documented separately.
-    rule: int = Field(default=-1, ge=-1)
-
     topic: str = Field(min_length=1, max_length=80)
     passage: int = Field(ge=0)
     quote: str = Field(min_length=1, max_length=500)
 
 
-class Profile(Strict):
+class Fact(Statement):
+    kind: Literal["fact", "rule", "exception", "restriction"] = "fact"
+    # Stored profile index. The model never has to compute this offset.
+    rule: int = Field(default=-1, ge=-1)
+
+
+class Qualification(Statement):
+    kind: Literal["exception", "restriction"]
+
+
+class FactGroup(Statement):
+    kind: Literal["fact", "rule", "exception", "restriction"]
+    qualifications: list[Qualification] = Field(max_length=15)
+
+
+class ProfileContext(Strict):
     domain: Domain = Field(default_factory=Domain)
     terminology: list[Term] = Field(default_factory=list, max_length=8)
-    facts: list[Fact] = Field(default_factory=list, max_length=16)
     journeys: list[Journey] = Field(max_length=12)
     gaps: list[str] = Field(max_length=8)
+
+
+class Profile(ProfileContext):
+    facts: list[Fact] = Field(default_factory=list, max_length=16)
 
 
 class ExtractedProfile(Profile):
     """New inferences must report an extraction result. Archived profiles may omit it."""
 
     facts: list[Fact] = Field(max_length=16)
+
+
+class ProfileDraft(ProfileContext):
+    """Express qualification links by containment, then validate the flat profile as usual."""
+
+    facts: list[FactGroup] = Field(max_length=16)
+
+    def flatten(self) -> ExtractedProfile:
+        facts: list[Fact] = []
+        for group in self.facts:
+            parent = len(facts)
+            statement = group.model_dump(exclude={"qualifications"})
+            if group.qualifications:
+                if group.kind not in {"fact", "rule"}:
+                    raise ValueError("Unverified policy link")
+                # A statement with explicit exceptions is a rule by construction.
+                statement["kind"] = "rule"
+            facts.append(Fact(**statement))
+            for child in group.qualifications:
+                if child.passage == group.passage and child.quote == group.quote:
+                    raise ValueError("Unverified policy link")
+                facts.append(Fact(**child.model_dump(), rule=parent))
+        return ExtractedProfile(**self.model_dump(exclude={"facts"}), facts=facts)
 
 
 class Mapping(Strict):
@@ -94,7 +131,7 @@ def generation_schema(stage, schema, payload):
             payload["passages"]
         ):
             wire["properties"]["facts"]["maxItems"] = 0
-        for obj in [wire, wire["$defs"]["Domain"], wire["$defs"]["Fact"]]:
+        for obj in [wire, *wire["$defs"].values()]:
             obj["required"] = list(obj["properties"])
             for field in obj["properties"].values():
                 field.pop("default", None)
@@ -221,7 +258,9 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
         payload["discovery_only"] = discovery_only
     if description:
         payload["owner_description"] = description
-    profile = generator.generate("profile", payload, ExtractedProfile)
+    draft = generator.generate("profile", payload, ProfileDraft)
+    # Scripted providers and archived profiles may already use the stored representation.
+    profile: Profile = draft.flatten() if isinstance(draft, ProfileDraft) else draft
     evidence: list[Journey | Fact] = [*profile.journeys, *profile.facts]
     for journey in evidence:
         if (

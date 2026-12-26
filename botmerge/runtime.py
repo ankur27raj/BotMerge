@@ -42,6 +42,28 @@ _SYNTAX = frozenset(
 )
 
 
+def _turn_calls(parts, entries):
+    """Check the complete ADK response before it can dispatch concurrent tools.
+
+    Duplicates are identical requests only. Keep the original part (including its
+    ADK ID and any thought signature). Consent flows remain exclusive.
+    """
+    unique: dict[str, types.Part] = {}
+    for part in parts:
+        call = part.function_call
+        if call is None:
+            continue
+        key = json.dumps([call.name, call.args], sort_keys=True)
+        unique.setdefault(key, part)
+    calls = list(unique.values())
+    if len(calls) <= 1:
+        return calls
+    names = [part.function_call.name for part in calls if part.function_call is not None]
+    if len(names) == 2 and "cite" in names and sum(n in entries for n in names) == 1:
+        return calls
+    return None
+
+
 def permitted_terms(question, vocabulary, entries):
     accepts_date = any(
         parameter["schema"].get("format") == "date"
@@ -426,6 +448,35 @@ class Runtime:
                 types.Content(role="user", parts=[types.Part.from_text(text=json.dumps(packet))])
             ]
 
+        def check_plan(callback_context, llm_response):
+            content = llm_response.content
+            if llm_response.partial or not content or not content.parts:
+                return None
+            calls = _turn_calls(content.parts, entries)
+            if calls is None:
+                # Never execute a prefix of an incompatible plan, even if the
+                # first read is valid. Leave the existing release guard intact.
+                if any(
+                    p.function_call and p.function_call.name == "decline" for p in content.parts
+                ):
+                    decline()
+                else:
+                    result.update(kind="clarify", answer="Please ask for one lookup at a time.")
+                generator.usage[-1]["plan_status"] = "incompatible_actions"
+                return llm_response.model_copy(
+                    update={
+                        "content": types.Content(
+                            role="model", parts=[types.Part.from_text(text=result["answer"])]
+                        )
+                    }
+                )
+            if len(calls) < sum(p.function_call is not None for p in content.parts):
+                generator.usage[-1]["plan_status"] = "duplicate_removed"
+                return llm_response.model_copy(
+                    update={"content": content.model_copy(update={"parts": calls})}
+                )
+            return None
+
         def remember(callback_context):
             if record.get("ambiguous_reference"):
                 record.pop("passage", None)
@@ -742,6 +793,7 @@ class Runtime:
                             *([web_search_then_read] if dynamic and refs else []),
                         ],
                         before_model=prepare,
+                        after_model=check_plan,
                         after_agent=remember,
                         conversation=conversation,
                         before_tool=before,
