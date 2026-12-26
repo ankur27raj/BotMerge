@@ -1,5 +1,7 @@
 # Build status
 
+**26 December · Phase two freeze.** The development review and a fresh production frontend build plus 127/127 browser-enabled regressions (72.32 s, scripted inference) passed before opening the holdout. Frozen candidate `6f817f7` covers 57 hashed files, both model settings, retrieval and policies. [Predeclared targets and recovery rules](../evidence/phase2-freeze.md). No education inference yet.
+
 **25 December · Phase one local acceptance.** Owner sign-in, password changes, private Gemini settings, per-bot API add/replace/disconnect, OAuth client credentials and verified-site invitations are available in the dashboard. A cookie-free visitor received both expected answers via live Gemini and MCP on an independent local site. The first run stopped at 401. After the key update, one run stopped at 503 and the passing run needed one mapping retry. Browser-enabled regression passed 127/127, including failed import correction and API-only refresh. The existing workspace reopened and all bot details loaded after sign-in. [Measured evidence](../evidence/03-build.md#phase-one-browser-verification) · [Manual checks](MANUAL_ACCEPTANCE.md#test-owner-access-sources-and-an-external-website)
 
 Remote hosting still requires authorization and reachable HTTPS infrastructure. Service access covers audience-safe reads. Personal records require an independently validated host identity bridge. No public deployment, freeze or education evaluation.
