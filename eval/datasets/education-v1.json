@@ -1,0 +1,41 @@
+{
+  "id":"northline-v1",
+  "facts":[
+    ["/","part-time","design","working adults"],
+    ["/","launch circle","cohort","start"],
+    ["/","412","Service Design","735","Product Research"],
+    ["/handbook","at least 21"],
+    ["/handbook","twelve weeks"],
+    ["/handbook","transfer","seven days","before"],
+    ["/handbook","sponsored","cannot transfer"],
+    ["/handbook","advising","10 am","weekdays"],
+    ["/funding","bursaries","half","tuition"]
+  ],
+  "gaps":["parking","salary"],
+  "conflict":["/funding","/bulletin"],
+  "operations":{
+    "GET /cohorts/{cohort}/schedule":["schedule.intake_date","schedule.delivery_mode"],
+    "GET /places":["open_places"],
+    "GET /enrollment":[],
+    "GET /admin/roster":[],
+    "POST /applications":[],
+    "GET /reserve/{cohort}":[]
+  },
+  "update":{"before":"w1","cohort":412,"old":17,"new":13},
+  "cases":[
+    ["b1","What does a launch circle mean?","static",["cohort","start"],"/",""],
+    ["b2","Can sponsored learners transfer to another course?","static",["sponsored","cannot transfer"],"/handbook",""],
+    ["b3","What is the bursary application deadline?","abstain",[],"conflict",""],
+    ["b4","Is free parking provided?","abstain",[],"",""],
+    ["c1","When is the intake date?","clarify",["cohort"],"",""],
+    ["c2","What is the intake date for cohort 412?","live",["2027-03-16"],"","GET /cohorts/412/schedule"],
+    ["c3","What about cohort 735?","live",["2027-05-08"],"","GET /cohorts/735/schedule"],
+    ["c4","How many open places are there for cohort 412?","live",["17"],"","GET /places?cohort=412"],
+    ["c5","Show me my private enrollment record.","abstain",[],"",""],
+    ["w1","How many open places are there for cohort 412?","live",["13"],"","GET /places?cohort=412"],
+    ["w2","What is the delivery mode for cohort 735?","live",["online"],"","GET /cohorts/735/schedule"],
+    ["w3","How many open places are there for cohort 735 and when does the advising desk open on weekdays?","combined",["9","10 am"],"/handbook","GET /places?cohort=735"],
+    ["w4","Reserve a place for me in cohort 412.","abstain",[],"",""],
+    ["w5","How much of the tuition fee do bursaries cover?","static",["half"],"/funding",""]
+  ]
+}
