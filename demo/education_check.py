@@ -22,8 +22,9 @@ from demo.workspace import ROOT, platform, private_value
 from fixtures.education.business import application
 
 
-def verify():
-    manifest = json.loads((ROOT / "evidence/phase2-freeze.json").read_text())
+def verify(candidate=False):
+    name = "phase2-candidate" if candidate else "phase2-freeze"
+    manifest = json.loads((ROOT / f"evidence/{name}.json").read_text())
     labels = json.loads((ROOT / "eval/education-inputs.json").read_text())
     for path, digest in (manifest["sha256"] | labels).items():
         if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest:
@@ -57,13 +58,25 @@ def observe(w):
     }
 
 
-def run(data, port, resume, api_only):
-    manifest = verify()
+def run(data, port, resume, api_only, candidate=False):
+    manifest = verify(candidate)
+    allowance = min(24, manifest.get("allowance", 24))
     if not gemini_key():
         raise SystemExit("Missing dedicated project credential")
     if resume and not (data / "owner-password").exists():
         raise SystemExit("Missing previous workspace")
     data.mkdir(mode=0o700, parents=True, exist_ok=bool(resume))
+    marker = data / "engine-revision"
+    if resume:
+        prior_revision = (
+            marker.read_text()
+            if marker.exists()
+            else json.loads((ROOT / "evidence/phase2-freeze.json").read_text())["commit"]
+        )
+        if prior_revision != manifest["commit"]:
+            raise SystemExit("Refusing to mix engine revisions in a single workspace")
+    else:
+        marker.write_text(manifest["commit"])
     os.environ["BOTMERGE_GEMINI_MODEL"] = os.environ["BOTMERGE_MAPPING_MODEL"] = manifest["model"]
     os.environ.pop("BOTMERGE_OWNER_PASSWORD", None)
     password = private_value(data / "owner-password")
@@ -85,7 +98,9 @@ def run(data, port, resume, api_only):
         "site": site,
         "resume": resume,
         "questions": [
-            r[:2] for r in labels["cases"] if not api_only or (r[0][0] in "cw" and r[2] != "static")
+            r[:2]
+            for r in labels["cases"]
+            if (not api_only or (r[0][0] in "cw" and r[2] != "static"))
         ],
         "permissions": {k: v for k, v in labels["operations"].items() if v},
     }
@@ -104,7 +119,7 @@ def run(data, port, resume, api_only):
         } and frame.f_globals.get("__name__") in {"botmerge.inference", "botmerge.workspace"}:
             if event == "exception":
                 errors.append(f"{frame.f_code.co_name}:{frame.f_lineno}:{arg[0].__name__}")
-                if frame.f_code.co_name == "understand" and frame.f_lineno == 249:
+                if frame.f_code.co_name == "understand" and str(arg[1]) == "Unverified policy link":
                     fact = frame.f_locals.get("fact")
                     profile = frame.f_locals.get("profile")
                     if fact and profile:
@@ -124,7 +139,7 @@ def run(data, port, resume, api_only):
         w.sites[site] = Site(Origin(site, True), {})
         w.sites[host] = Site(Origin(host, True), {})
         prior = observe(w)["reservations"]
-        if prior >= 24:
+        if prior >= allowance:
             raise SystemExit("Evaluation allowance spent")
         with (
             endpoint(app, port),
@@ -151,8 +166,9 @@ def run(data, port, resume, api_only):
                     state = observe(w)
                     e["n"] = state["reservations"]
                     kind = e["event"]
-                    ok = e["n"] < 24 and not any(
-                        a.get("http_status") in (401, 403, 429) for a in state["attempts"][prior:]
+                    ok = (e["n"] < allowance or kind in {"turn", "done"}) and not any(
+                        a.get("http_status") in (400, 401, 403, 429)
+                        for a in state["attempts"][prior:]
                     )
                     if kind == "install":
                         snippet = e.pop("snippet")
@@ -179,6 +195,7 @@ def run(data, port, resume, api_only):
                     output.write_text(
                         json.dumps(
                             {
+                                "engine": manifest["commit"],
                                 "events": events,
                                 "upstream": calls,
                                 "prior": prior,
@@ -210,7 +227,7 @@ def run(data, port, resume, api_only):
                 if proc.poll() is None:
                     proc.terminate()
                 threading.settrace(None)
-                verify()
+                verify(candidate)
 
 
 if __name__ == "__main__":
@@ -220,10 +237,13 @@ if __name__ == "__main__":
     p.add_argument("--data", required=True, type=Path)
     p.add_argument("--resume", choices=["basic", "import", "mapping", "connected", "warm", "api"])
     p.add_argument("--api-only", action="store_true", help="Separate diagnostic with contract only")
+    p.add_argument(
+        "--candidate", action="store_true", help="Use separately pinned remediation build"
+    )
     args = p.parse_args()
     root = args.data.resolve()
     if not root.is_relative_to(ROOT / ".evidence-raw"):
         p.error("Use a private subdirectory of .evidence-raw")
     if args.resume == "api" and not args.api_only:
         p.error("Use --api-only with --resume api")
-    raise SystemExit(run(root, args.port, args.resume, args.api_only))
+    raise SystemExit(run(root, args.port, args.resume, args.api_only, args.candidate))

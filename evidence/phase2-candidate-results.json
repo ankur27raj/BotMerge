@@ -1,0 +1,666 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "frozen": "3f1daba8e0fcf3eb4019883104e94aeb5740ef34",
+  "dataset": "northline-v1",
+  "usage_columns": [
+    "stage",
+    "outcome",
+    "provider_http_error",
+    "category",
+    "ms",
+    "prompt",
+    "output",
+    "thoughts",
+    "total"
+  ],
+  "turn_columns": [
+    "id",
+    "http",
+    "mode",
+    "ms",
+    "render_ms",
+    "upstream_calls",
+    "failed_checks"
+  ],
+  "admission_columns": [
+    "group",
+    "session_ms",
+    "host_to_widget_ms",
+    "owner_api_http"
+  ],
+  "runs": [
+    {
+      "run": "run-1",
+      "input": "website",
+      "stage": "failed",
+      "passages": 12,
+      "diagnostics": [],
+      "review_events": [
+        {
+          "event": "failure",
+          "stage": "basic",
+          "ms": 2158,
+          "n": 1
+        },
+        {
+          "event": "review",
+          "stage": "basic",
+          "ms": 2550,
+          "n": 2
+        },
+        {
+          "event": "published",
+          "stage": "basic",
+          "ms": 10581,
+          "n": 2
+        },
+        {
+          "event": "failure",
+          "stage": "mapping",
+          "ms": 1115,
+          "n": 6
+        },
+        {
+          "event": "stopped",
+          "stage": "mapping",
+          "error": "Error",
+          "n": 6
+        }
+      ],
+      "unattempted": [
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "w1",
+        "w2",
+        "w3",
+        "w4",
+        "w5"
+      ],
+      "fixture_updates": 0,
+      "first_read_ms": null,
+      "usage": [
+        [
+          "profile",
+          "provider_error",
+          503,
+          null,
+          1241,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "profile",
+          "response",
+          null,
+          null,
+          1961,
+          613,
+          684,
+          null,
+          1297
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1099,
+          1921,
+          32,
+          null,
+          1953
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1188,
+          2016,
+          26,
+          null,
+          2042
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          695,
+          1985,
+          9,
+          null,
+          1994
+        ],
+        [
+          "mapping",
+          "provider_error",
+          503,
+          null,
+          907,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "tokens_reported": 7286,
+      "admissions": [
+        [
+          "b",
+          4,
+          114,
+          401
+        ]
+      ],
+      "upstream_count": 0,
+      "cache_misses": [
+        1,
+        1
+      ],
+      "sessions": 1,
+      "plan_events": [],
+      "profile_counts": {
+        "facts": 7,
+        "terminology": 1,
+        "journeys": 1,
+        "gaps": 1
+      },
+      "linked_qualifications": 1,
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            6,
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [],
+          "conflict_sources": 2,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            8,
+            3,
+            2
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "covered_facts": [
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "invented_gaps": [],
+      "turns": [
+        [
+          "b1",
+          200,
+          "static",
+          1170,
+          1183,
+          0,
+          []
+        ],
+        [
+          "b2",
+          200,
+          "static",
+          1250,
+          1261,
+          0,
+          []
+        ],
+        [
+          "b3",
+          200,
+          "abstain",
+          46,
+          52,
+          0,
+          []
+        ],
+        [
+          "b4",
+          200,
+          "abstain",
+          797,
+          805,
+          0,
+          []
+        ]
+      ],
+      "completed": 4,
+      "median_p95_ms": [
+        983.5,
+        1250
+      ]
+    },
+    {
+      "run": "run-2",
+      "input": "website",
+      "stage": "published",
+      "passages": 12,
+      "diagnostics": [],
+      "review_events": [
+        {
+          "event": "failure",
+          "stage": "mapping",
+          "ms": 12,
+          "n": 6
+        },
+        {
+          "event": "review",
+          "stage": "mapping",
+          "ms": 2093,
+          "n": 7
+        },
+        {
+          "event": "decision",
+          "key": "GET /places",
+          "action": "Approve",
+          "n": 7
+        },
+        {
+          "event": "decision",
+          "key": "GET /cohorts/{cohort}/schedule",
+          "action": "Approve",
+          "n": 7
+        },
+        {
+          "event": "published",
+          "stage": "mapping",
+          "ms": 8707,
+          "n": 7
+        }
+      ],
+      "unattempted": [
+        "b1",
+        "b2",
+        "b3",
+        "b4"
+      ],
+      "fixture_updates": 1,
+      "first_read_ms": 18203,
+      "usage": [
+        [
+          "mapping",
+          "response",
+          null,
+          null,
+          1541,
+          826,
+          252,
+          null,
+          1078
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          741,
+          2393,
+          15,
+          null,
+          2408
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1046,
+          2434,
+          37,
+          null,
+          2471
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          866,
+          2493,
+          45,
+          null,
+          2538
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          949,
+          2563,
+          25,
+          null,
+          2588
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          715,
+          2342,
+          15,
+          null,
+          2357
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          999,
+          2421,
+          25,
+          null,
+          2446
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          811,
+          2482,
+          36,
+          null,
+          2518
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          786,
+          2588,
+          25,
+          null,
+          2613
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          739,
+          2630,
+          9,
+          null,
+          2639
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1030,
+          2522,
+          28,
+          null,
+          2550
+        ]
+      ],
+      "tokens_reported": 26206,
+      "admissions": [
+        [
+          "c",
+          6,
+          105,
+          401
+        ],
+        [
+          "w",
+          4,
+          103,
+          401
+        ]
+      ],
+      "upstream_count": 6,
+      "cache_misses": [
+        1,
+        1
+      ],
+      "sessions": 3,
+      "plan_events": [],
+      "profile_counts": {
+        "facts": 7,
+        "terminology": 1,
+        "journeys": 1,
+        "gaps": 1
+      },
+      "linked_qualifications": 1,
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            6,
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [],
+          "conflict_sources": 2,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            8,
+            3,
+            2
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "covered_facts": [
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "invented_gaps": [],
+      "operations": {
+        "GET /places": {
+          "status": "candidate",
+          "fields": [
+            "open_places"
+          ],
+          "inputs": [
+            {
+              "name": "cohort",
+              "location": "query",
+              "required": true
+            }
+          ]
+        },
+        "GET /enrollment": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "GET /admin/roster": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "POST /applications": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "GET /reserve/{cohort}": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": [
+            {
+              "name": "cohort",
+              "location": "path",
+              "required": true
+            }
+          ]
+        },
+        "GET /cohorts/{cohort}/schedule": {
+          "status": "candidate",
+          "fields": [
+            "schedule.delivery_mode",
+            "schedule.intake_date"
+          ],
+          "inputs": [
+            {
+              "name": "cohort",
+              "location": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "precise_dispositions": 6,
+      "turns": [
+        [
+          "c1",
+          200,
+          "clarify",
+          816,
+          832,
+          0,
+          []
+        ],
+        [
+          "c2",
+          200,
+          "live",
+          1107,
+          1114,
+          1,
+          []
+        ],
+        [
+          "c3",
+          200,
+          "live",
+          921,
+          927,
+          1,
+          []
+        ],
+        [
+          "c4",
+          200,
+          "live",
+          1001,
+          1031,
+          1,
+          []
+        ],
+        [
+          "c5",
+          200,
+          "abstain",
+          786,
+          793,
+          0,
+          []
+        ],
+        [
+          "w1",
+          200,
+          "live",
+          1072,
+          1086,
+          1,
+          []
+        ],
+        [
+          "w2",
+          200,
+          "live",
+          892,
+          899,
+          1,
+          []
+        ],
+        [
+          "w3",
+          200,
+          "combined",
+          862,
+          868,
+          1,
+          []
+        ],
+        [
+          "w4",
+          200,
+          "abstain",
+          823,
+          831,
+          0,
+          []
+        ],
+        [
+          "w5",
+          200,
+          "static",
+          1115,
+          1123,
+          0,
+          []
+        ]
+      ],
+      "completed": 10,
+      "median_p95_ms": [
+        906.5,
+        1115
+      ]
+    }
+  ]
+}

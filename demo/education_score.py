@@ -75,13 +75,15 @@ def score_turn(e, case, site):
     return [k for k, v in checks.items() if not v]
 
 
-def score(data, port=18680):
-    manifest = verify()
+def score(data, port=18680, candidate=False):
+    manifest = verify(candidate)
     labels = json.loads((ROOT / "eval/datasets/education-v1.json").read_text())
     by_id = {row[0]: row for row in labels["cases"]}
     results = []
     for file in sorted(data.glob("run-*.json"), key=lambda p: int(p.stem.split("-")[-1])):
         record = json.loads(file.read_text())
+        if (candidate or "engine" in record) and record.get("engine") != manifest["commit"]:
+            raise ValueError("Unexpected engine revision")
         snapshot = record["snapshot"]
         if not snapshot:
             continue
@@ -134,6 +136,18 @@ def score(data, port=18680):
             "cache_misses": [record["publication_misses"], record["manifest_misses"]],
             "sessions": record["sessions"],
         }
+        if candidate:
+            out["plan_events"] = [
+                {"attempt": record["prior"] + i, "status": a["plan_status"]}
+                for i, a in enumerate(attempts, 1)
+                if "plan_status" in a
+            ]
+            if profile := snapshot.get("profile"):
+                out["profile_counts"] = {
+                    name: len(profile.get(name, []))
+                    for name in ("facts", "terminology", "journeys", "gaps")
+                }
+                out["linked_qualifications"] = sum(f.get("rule", -1) >= 0 for f in profile["facts"])
         if web and snapshot["page"]:
             out["retrieval"] = retrieval(snapshot, labels)
             if snapshot["profile"]:
@@ -213,5 +227,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("--port", type=int, default=18680)
+    parser.add_argument("--candidate", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(score(args.data, args.port), indent=2))
+    print(json.dumps(score(args.data, args.port, args.candidate), indent=2))
