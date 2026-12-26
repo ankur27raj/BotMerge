@@ -127,6 +127,12 @@ def generation_schema(stage, schema, payload):
     """Ask for explicit empty fields on the wire. Retain older stored JSON defaults."""
     wire = schema.model_json_schema()
     if stage == "profile":
+        if schema is ProfileDraft:
+            # Repeating both array bounds in the constrained decoder expands
+            # the nested grammar multiplicatively. Enforce them on parsing
+            # and the total on flattening. Keep discovery-only facts disabled.
+            wire["properties"]["facts"].pop("maxItems")
+            wire["$defs"]["FactGroup"]["properties"]["qualifications"].pop("maxItems")
         if payload.get("discovery_only") and len(payload["discovery_only"]) == len(
             payload["passages"]
         ):

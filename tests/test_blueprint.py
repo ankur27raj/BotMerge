@@ -125,3 +125,32 @@ def test_grouped_qualifications_compile_only_after_validating_evidence():
     groups[1]["qualifications"][0]["rule"] = 0
     with pytest.raises(ValueError):
         understand(Output(), page)
+
+
+def test_nested_profile_budget_is_enforced_locally():
+    from botmerge.inference import ProfileDraft, generation_schema
+
+    wire = generation_schema("profile", ProfileDraft, {})
+    assert "maxItems" not in wire["$defs"]["FactGroup"]["properties"]["qualifications"]
+    assert (
+        generation_schema("profile", ProfileDraft, {"passages": ["spec"], "discovery_only": [0]})[
+            "properties"
+        ]["facts"]["maxItems"]
+        == 0
+    )
+    raw = {"journeys": [], "gaps": []}
+    rule = {
+        "kind": "rule",
+        "quote": "Prices vary.",
+        "passage": 0,
+        "topic": "Rates",
+        "qualifications": [],
+    }
+    child = {"kind": "exception", "quote": "Fixed price.", "passage": 1, "topic": "Fees"}
+    with pytest.raises(ValueError):
+        ProfileDraft.model_validate({**raw, "facts": [rule] * 17})
+    with pytest.raises(ValueError):
+        ProfileDraft.model_validate({**raw, "facts": [{**rule, "qualifications": [child] * 16}]})
+    draft = ProfileDraft.model_validate({**raw, "facts": [{**rule, "qualifications": [child]}] * 9})
+    with pytest.raises(ValueError):
+        draft.flatten()
