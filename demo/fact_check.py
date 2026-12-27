@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from google.adk.models import Gemini as AdkModel
+from pydantic import ValidationError
 
 from botmerge.discovery import Page
 from botmerge.inference import PROMPTS, understand
@@ -73,6 +74,18 @@ def main():
                 )
             except (RuntimeError, ValueError) as error:
                 result.update(passed=False, error=type(error).__name__)
+                if isinstance(error, ValidationError):
+                    result["invalid_fields"] = [
+                        [item["loc"], item["type"]] for item in error.errors(include_input=False)
+                    ]
+                elif str(error) in {
+                    "Unverified profile citation",
+                    "Unverified terminology",
+                    "Unverified condition",
+                    "Unverified policy link",
+                    "Unknown detail passage",
+                }:
+                    result["check"] = str(error)
             finally:
                 g.close()
             r = g.usage[0]

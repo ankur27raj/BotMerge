@@ -54,9 +54,23 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
     monkeypatch.setattr(mcp_runtime, "fetch", observed_fetch)
     packets = []
     fake_quote = False
+    failed_stages = set()
 
     async def scripted(model, request, stream=False):
         packet = json.loads(request.contents[-1].parts[0].text)
+        if not standalone and not mixed:
+            from google.genai.errors import ServerError
+
+            stage = (
+                "profile"
+                if "passages" in packet
+                else "mapping"
+                if "operations" in packet
+                else "chat"
+            )
+            if stage not in failed_stages:
+                failed_stages.add(stage)
+                raise ServerError(503, {"message": "sensitive failure body"})
         packets.append(packet)
         if "passages" in packet:
             payload = {
@@ -281,6 +295,21 @@ def test_admin_clinic_onboards_original_spec_and_serves_distinct_dates(
                 "citations": ["calendar_availability", "Administrative appointment desk", clinic],
             }
         ]
+        if not standalone:
+            assert len(reads) == 1
+            with workspace.connect() as db:
+                receipts = [
+                    r["receipt"]
+                    for r in db.execute("SELECT receipt FROM bm_inference ORDER BY created_at")
+                ]
+                assert (
+                    db.execute("SELECT sum(attempts) AS n FROM bm_model_budget").fetchone()["n"]
+                    == 6
+                )
+            assert [r["attempt"] for r in receipts] == [1, 2] * 3
+            assert [r.get("http_status") for r in receipts] == [503, None] * 3
+            assert all(r["outcome"] == "response" for r in receipts[1::2])
+            assert "sensitive failure" not in str(receipts)
         if outage:
             assert len(reads) == 2 and reads[0] == reads[1]
             failed = viewer.post(widget + "/messages", json={"question": "And 2026-12-15?"})

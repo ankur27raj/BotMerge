@@ -154,3 +154,76 @@ def test_nested_profile_budget_is_enforced_locally():
     draft = ProfileDraft.model_validate({**raw, "facts": [{**rule, "qualifications": [child]}] * 9})
     with pytest.raises(ValueError):
         draft.flatten()
+
+
+def test_details_are_optional_source_bound_and_preserve_explicit_claims():
+    from botmerge.inference import generation_schema
+
+    page = Page(
+        "Test",
+        ("Welcome!", "Only on weekends.", "Check orders.", "We open at noon."),
+        "",
+        "hash",
+        ("one", "two", "API documentation · orders", "one"),
+    )
+    details = {"p3": "operations", "p0": "skip", "p1": "description"}
+
+    class Output:
+        def generate(self, stage, payload, schema):
+            wire = generation_schema(stage, schema, payload)
+            assert wire["properties"]["details"]["required"] == ["p0", "p1", "p3"]
+            return schema.model_validate(
+                {
+                    "details": details,
+                    "journeys": [],
+                    "gaps": [],
+                    "facts": [
+                        {
+                            "passage": 1,
+                            "quote": "Only on weekends.",
+                            "topic": "Access",
+                            "kind": "rule",
+                            "qualifications": [],
+                        }
+                    ],
+                }
+            )
+
+    profile = understand(Output(), page, "We plan to open earlier")
+    assert [(f.kind, f.passage, f.quote) for f in profile.facts] == [
+        ("rule", 1, page.passages[1]),
+        ("fact", 3, page.passages[3]),
+    ]
+    details["p2"] = "description"
+    with pytest.raises(ValueError, match="Unknown detail"):
+        understand(Output(), page)
+    details.clear()
+    details["p0"] = "invented claim"
+    with pytest.raises(ValueError):
+        understand(Output(), page)
+
+
+def test_detail_slots_remain_bounded_and_share_capacity_with_late_sources():
+    page = Page(
+        "Test",
+        tuple(f"Item {n} is available." for n in range(50)),
+        "",
+        "digest",
+        ("one",) * 49 + ("two",),
+    )
+
+    class Output:
+        def generate(self, stage, payload, schema):
+            keys = payload["detail_slots"]
+            assert len(keys) == 16 and "p49" in keys
+            return schema.model_validate(
+                {
+                    "journeys": [],
+                    "gaps": [],
+                    "facts": [],
+                    "details": dict.fromkeys(keys, "description"),
+                }
+            )
+
+    facts = understand(Output(), page).facts
+    assert len(facts) == 16 and facts[-1].passage == 49

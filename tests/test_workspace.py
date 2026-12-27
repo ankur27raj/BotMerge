@@ -1141,3 +1141,69 @@ def test_correct_failed_api_import_in_place(setup):
     updated = w.get(scope)
     assert updated["stage"] == "review"
     assert updated["sources"] == ["api"] and updated["managed"]["api"]["version"] == 1
+
+
+def test_release_checks_expiry_after_lock_and_field_replacement(setup):
+    w, _, actor, tenant, owner = setup
+    scope = w.create(tenant, "Release", next(iter(w.sites)), [], actor)
+    assert w.work_one() and w.work_one()
+    w.change(scope, w.get(scope)["revision"], actor, "publish")
+    revision = w.publication(scope)["revision"]
+    token = w.admit_viewer(scope.bot, None, owner)
+    grant = w.registry.publish(scope, "lookup", {"fields": ["count", "details"]})
+    response = PublishedAnswer({"answer": "sensitive"}, w, scope, revision, grant, token)
+
+    async def release():
+        sent = []
+
+        async def send(event):
+            sent.append(event)
+
+        await response({"type": "http"}, None, send)
+        return sent
+
+    async def during_lock():
+        with w.registry.guard(scope) as db:
+            task = asyncio.create_task(release())
+            async with asyncio.timeout(1.5):
+                while not db.execute(
+                    "SELECT 1 FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()"
+                ).fetchone():
+                    await asyncio.sleep(0.01)
+            # Expire after the writer started its transaction, before admission.
+            db.execute(
+                "UPDATE bm_viewer SET expires_at=clock_timestamp() WHERE digest=%s",
+                (w.digest(token),),
+            )
+        return await task
+
+    assert asyncio.run(release())[0]["status"] == 200
+    result = asyncio.run(during_lock())
+    assert result[0]["status"] == 409 and b"sensitive" not in result[1]["body"]
+    token = w.admit_viewer(scope.bot, None, owner)
+    response = PublishedAnswer({"answer": "sensitive"}, w, scope, revision, grant, token)
+    w.registry.publish(scope, "lookup", {"fields": ["count"]})
+    result = asyncio.run(release())
+    assert result[0]["status"] == 409 and b"sensitive" not in result[1]["body"]
+
+
+def test_provider_retry_obeys_same_daily_budget(setup):
+    w, *_ = setup
+    with w.connect() as db:
+        row = db.execute(
+            "SELECT attempts FROM bm_model_budget WHERE day=(now() AT TIME ZONE 'America/Los_Angeles')::date"
+        ).fetchone()
+        db.execute(
+            "INSERT INTO bm_model_budget VALUES ((now() AT TIME ZONE 'America/Los_Angeles')::date,59) ON CONFLICT(day) DO UPDATE SET attempts=59"
+        )
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            assert sorted(pool.map(lambda _: w._reserve_retry(), range(2))) == [False, True]
+        with pytest.raises(Conflict):
+            w.reserve_generation()
+    finally:
+        with w.connect() as db:
+            db.execute(
+                "UPDATE bm_model_budget SET attempts=%s WHERE day=(now() AT TIME ZONE 'America/Los_Angeles')::date",
+                (row["attempts"] if row else 0,),
+            )

@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from contextlib import aclosing
 from time import perf_counter
 
 from google.adk.agents import LlmAgent
@@ -13,6 +15,8 @@ from google.adk.sessions import InMemorySessionService
 from google.adk.telemetry.context import ContentCapturingMode, TelemetryConfig
 from google.adk.workflow import START, Workflow
 from google.genai import types
+from google.genai.errors import ServerError
+from pydantic import PrivateAttr
 
 from .inference import PROMPTS, Gemini, generation_schema
 from .policy import Denied
@@ -28,7 +32,42 @@ def configure_agent_logging():
         logger.propagate = False
 
 
+class _WorkspaceModel(AdkModel):
+    """Retry only the provider boundary, never an ADK turn or tool execution."""
+
+    _retry: Callable[[ServerError], Awaitable[bool]] | None = PrivateAttr(default=None)
+
+    async def generate_content_async(self, llm_request, stream=False):
+        delivered = False
+        started = perf_counter()
+        try:
+            async for response in super().generate_content_async(llm_request, stream=stream):
+                delivered = True
+                yield response
+        except ServerError as error:
+            headers = getattr(error.response, "headers", {})
+            if (
+                delivered
+                or stream
+                or self._retry is None
+                or error.code not in {502, 503, 504}
+                or any(k.lower() == "retry-after" for k in headers)
+                or perf_counter() - started >= 5
+                or not await self._retry(error)
+            ):
+                raise
+            # The non-streaming transport returns one response. End the
+            # timeout before passing control back to ADK for tool execution.
+            async with aclosing(super().generate_content_async(llm_request, stream=False)) as retry:
+                async with asyncio.timeout(max(0, 20 - (perf_counter() - started))):
+                    response = await anext(retry)
+                yield response
+
+
 class AdkGeneration(Gemini):
+    # Direct probes and CLI checks have their own attempt ceilings.
+    reserve_retry: Callable[[], bool] | None = None
+
     async def run(
         self,
         name,
@@ -65,9 +104,38 @@ class AdkGeneration(Gemini):
         if schema:
             config.response_mime_type = "application/json"
             config.response_json_schema = generation_schema(name, schema, payload)
+
+        async def retry(error):
+            nonlocal receipt, start
+            if self.attempts != 1 or self.reserve_retry is None:
+                return False
+            receipt.update(
+                error_type=type(error).__name__,
+                http_status=error.code,
+                latency_ms=round((perf_counter() - start) * 1000),
+            )
+            await asyncio.sleep(1.5)
+            if not await asyncio.to_thread(self.reserve_retry):
+                receipt["retry_blocked"] = True
+                return False
+            self.attempts += 1
+            receipt = {
+                "model": model,
+                "stage": name,
+                "attempt": 2,
+                "usage": None,
+                "outcome": "provider_error",
+                "backoff_ms": 1500,
+            }
+            self.usage.append(receipt)
+            start = perf_counter()
+            return True
+
+        provider = _WorkspaceModel(model=model, client=self.client, use_interactions_api=False)
+        provider._retry = retry
         agent = LlmAgent(
             name=name,
-            model=AdkModel(model=model, client=self.client, use_interactions_api=False),
+            model=provider,
             instruction=instruction,
             include_contents="none",
             tools=list(tools),

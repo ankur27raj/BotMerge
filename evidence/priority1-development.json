@@ -1,0 +1,164 @@
+[
+  {
+    "dataset_sha256": "6f06eb6ed6c7303a1e235bd498af51f1169258fa846dc61d5c4c22985607cfad",
+    "prompt_sha256": "a28ee44102f15b9af69fbc519e1edecac050004b39fcc39229f2c63502208dd0",
+    "cases": [
+      {
+        "case": "original-clinic",
+        "expected": 3,
+        "passed": false,
+        "error": "ValidationError",
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 2918,
+        "tokens": 1024,
+        "outcome": "response"
+      },
+      {
+        "case": "development-repair-desk",
+        "expected": 3,
+        "passed": false,
+        "error": "ValueError",
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 2793,
+        "tokens": 1025,
+        "outcome": "response"
+      },
+      {
+        "case": "no-evidence",
+        "expected": 0,
+        "domain_fields": [],
+        "term_count": 0,
+        "covered": 0,
+        "passed": true,
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 2067,
+        "tokens": 668,
+        "outcome": "response"
+      }
+    ]
+  },
+  {
+    "dataset_sha256": "6f06eb6ed6c7303a1e235bd498af51f1169258fa846dc61d5c4c22985607cfad",
+    "prompt_sha256": "a28ee44102f15b9af69fbc519e1edecac050004b39fcc39229f2c63502208dd0",
+    "cases": [
+      {
+        "case": "original-clinic",
+        "expected": 3,
+        "passed": false,
+        "error": "ValidationError",
+        "invalid_fields": [
+          [
+            [
+              "topic"
+            ],
+            "string_too_long"
+          ]
+        ],
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 3408,
+        "tokens": 763,
+        "outcome": "response"
+      },
+      {
+        "case": "development-repair-desk",
+        "expected": 3,
+        "domain_fields": [
+          "audience",
+          "industry",
+          "offerings",
+          "purpose"
+        ],
+        "term_count": 0,
+        "covered": 3,
+        "passed": true,
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 2559,
+        "tokens": 1018,
+        "outcome": "response"
+      },
+      {
+        "case": "no-evidence",
+        "expected": 0,
+        "domain_fields": [],
+        "term_count": 0,
+        "covered": 0,
+        "passed": true,
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 4127,
+        "tokens": 702,
+        "outcome": "response"
+      }
+    ]
+  },
+  {
+    "dataset_sha256": "6f06eb6ed6c7303a1e235bd498af51f1169258fa846dc61d5c4c22985607cfad",
+    "prompt_sha256": "e9d21904b958660857784ccf6a1d18e61afeecc8e4f75ae4034dbbcfb7d8382c",
+    "cases": [
+      {
+        "case": "original-clinic",
+        "expected": 3,
+        "domain_fields": [
+          "audience",
+          "industry",
+          "name",
+          "offerings",
+          "purpose"
+        ],
+        "term_count": 0,
+        "covered": 3,
+        "passed": true,
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 5471,
+        "tokens": 1063,
+        "outcome": "response"
+      },
+      {
+        "case": "development-repair-desk",
+        "expected": 3,
+        "domain_fields": [
+          "audience",
+          "industry",
+          "offerings",
+          "purpose"
+        ],
+        "term_count": 0,
+        "covered": 3,
+        "passed": true,
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 2101,
+        "tokens": 1116,
+        "outcome": "response"
+      },
+      {
+        "case": "no-evidence",
+        "expected": 0,
+        "domain_fields": [],
+        "term_count": 0,
+        "covered": 0,
+        "passed": true,
+        "facts_key_on_wire": true,
+        "profile_sections_on_wire": true,
+        "model": "gemini-3.5-flash-lite",
+        "ms": 3838,
+        "tokens": 707,
+        "outcome": "response"
+      }
+    ]
+  }
+]

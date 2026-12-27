@@ -482,17 +482,26 @@ class Workspace:
                RETURNING attempts""").fetchone():
                 raise Conflict("Daily demo inference allowance reached")
 
+    def _reserve_retry(self):
+        try:
+            self.reserve_generation()
+        except Conflict:
+            return False
+        return True
+
     @contextmanager
     def inference(self, scope):
         self.reserve_generation()
-        if self.key_directory and self.runtime:
-            from .orchestration import AdkGeneration
+        from .orchestration import AdkGeneration
 
+        if self.key_directory and self.runtime:
             generator: Generator = AdkGeneration(
                 workspace_key=read_private(self.key_directory / str(scope.tenant))
             )
         else:
             generator = self.generator()
+        if isinstance(generator, AdkGeneration):
+            generator.reserve_retry = self._reserve_retry
         try:
             yield generator
         finally:
@@ -501,7 +510,7 @@ class Workspace:
             with self.connect() as db:
                 for receipt in getattr(generator, "usage", []):
                     db.execute(
-                        "INSERT INTO bm_inference(tenant,bot,receipt) VALUES (%s,%s,%s)",
+                        "INSERT INTO bm_inference(tenant,bot,receipt,created_at) VALUES (%s,%s,%s,clock_timestamp())",
                         (scope.tenant, scope.bot, Jsonb(receipt)),
                     )
 

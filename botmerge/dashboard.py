@@ -233,12 +233,13 @@ class PublishedAnswer(JSONResponse):
                 (ctx.tenant, ctx.bot),
             )
             current = await db.execute(
-                """SELECT 1 FROM bm_workspace w JOIN bm_viewer s USING(tenant,bot)
+                """SELECT s.expires_at FROM bm_workspace w JOIN bm_viewer s USING(tenant,bot)
                  WHERE w.tenant=%s AND w.bot=%s AND w.published_revision=%s
-                 AND s.digest=%s AND s.expires_at>now() FOR SHARE OF s""",
+                 AND s.digest=%s AND s.expires_at>clock_timestamp() FOR SHARE OF s""",
                 (ctx.tenant, ctx.bot, self.revision, self.session),
             )
-            allowed = bool(await current.fetchone())
+            viewer = await current.fetchone()
+            allowed = bool(viewer)
             if allowed and isinstance(self.grant, ChainRelease):
                 current = await db.execute(
                     """SELECT count(*) FROM bm_grant WHERE tenant=%s AND bot=%s AND id=ANY(%s)
@@ -271,6 +272,12 @@ class PublishedAnswer(JSONResponse):
                         )
                     except Denied:
                         allowed = False
+            if allowed and viewer:
+                # Transaction time can precede a wait on publication or viewer
+                # locks. Check wall time again at the buffered writer boundary.
+                valid = await db.execute("SELECT clock_timestamp() < %s", (viewer[0],))
+                row = await valid.fetchone()
+                allowed = bool(row and row[0])
             if not allowed:
                 return await JSONResponse(
                     {"detail": "Publication or access changed"}, status_code=409

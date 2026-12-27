@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from time import perf_counter
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, Protocol, TypeVar, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -85,9 +85,13 @@ class ExtractedProfile(Profile):
     facts: list[Fact] = Field(max_length=16)
 
 
+Detail = Literal["skip", "description", "definition", "relationship", "operations", "quantity"]
+
+
 class ProfileDraft(ProfileContext):
     """Express qualification links by containment, then validate the flat profile as usual."""
 
+    details: dict[str, Detail] = Field(default_factory=dict, max_length=16)
     facts: list[FactGroup] = Field(max_length=16)
 
     def flatten(self) -> ExtractedProfile:
@@ -105,7 +109,7 @@ class ProfileDraft(ProfileContext):
                 if child.passage == group.passage and child.quote == group.quote:
                     raise ValueError("Unverified policy link")
                 facts.append(Fact(**child.model_dump(), rule=parent))
-        return ExtractedProfile(**self.model_dump(exclude={"facts"}), facts=facts)
+        return ExtractedProfile(**self.model_dump(exclude={"facts", "details"}), facts=facts)
 
 
 class Mapping(Strict):
@@ -132,6 +136,19 @@ def generation_schema(stage, schema, payload):
             # the nested grammar multiplicatively. Enforce them on parsing
             # and the total on flattening. Keep discovery-only facts disabled.
             wire["properties"]["facts"].pop("maxItems")
+            # Ask for a decision at each explicit source ID. Do not make the
+            # model copy a full passage or infer offsets from response order.
+            if keys := payload.get("detail_slots"):
+                wire["properties"]["details"] = {
+                    "type": "object",
+                    "properties": {
+                        k: {"type": "string", "enum": list(get_args(Detail))} for k in keys
+                    },
+                    "required": list(keys),
+                    "additionalProperties": False,
+                }
+            else:
+                wire["properties"].pop("details")
             wire["$defs"]["FactGroup"]["properties"]["qualifications"].pop("maxItems")
         if payload.get("discovery_only") and len(payload["discovery_only"]) == len(
             payload["passages"]
@@ -252,6 +269,14 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
             if size + len(page.passages[i]) <= 12000:
                 ids.append(i)
                 size += len(page.passages[i])
+    # Bound the schema and share slots across sources in sampling order.
+    short = [
+        i
+        for i in ids
+        if 0 < len(page.passages[i].strip())
+        and len(page.passages[i]) <= 500
+        and not (page.citations and page.citations[i].startswith("API documentation · "))
+    ][:16]
     ids.sort()
     selected = [page.passages[i] for i in ids]
     payload: dict = {"passages": selected}
@@ -262,11 +287,24 @@ def understand(generator: Generator, page: Page, description: str = "") -> Profi
     ]
     if discovery_only:
         payload["discovery_only"] = discovery_only
+    slots = {f"p{i}": i for i, original in enumerate(ids) if original in short}
+    if slots:
+        payload["detail_slots"] = list(slots)
     if description:
         payload["owner_description"] = description
     draft = generator.generate("profile", payload, ProfileDraft)
     # Scripted providers and archived profiles may already use the stored representation.
     profile: Profile = draft.flatten() if isinstance(draft, ProfileDraft) else draft
+    if isinstance(draft, ProfileDraft):
+        if draft.details.keys() - slots.keys():
+            raise ValueError("Unknown detail passage")
+        # Linked policies and exact excerpts take priority. Never promote
+        # metadata, omitted slots or rejected passages to facts.
+        occupied = {fact.passage for fact in profile.facts}
+        for key, i in slots.items():
+            topic = draft.details.get(key, "skip")
+            if topic != "skip" and i not in occupied and len(profile.facts) < 16:
+                profile.facts.append(Fact(passage=i, quote=selected[i], topic=topic))
     evidence: list[Journey | Fact] = [*profile.journeys, *profile.facts]
     for journey in evidence:
         if (
