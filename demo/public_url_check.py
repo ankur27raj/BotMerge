@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -37,6 +38,22 @@ CASES: dict[str, tuple[str, str, str, dict[str, list[str]], list[tuple]]] = {
                 "elevation",
             ),
             ("What about latitude 39.74 and longitude -104.99?", (39.74, -104.99), "elevation"),
+        ],
+    ),
+    "countries": (
+        "https://nagerholidays.com",
+        "https://nagerholidays.com",
+        "https://nagerholidays.com/openapi/community-v4.json",
+        {"/api/v4/Countries/{countryCode}": ["commonName", "officialName", "region"]},
+        [
+            ("What is the common name for country code AT?", "/api/v4/Countries/AT", "commonName"),
+            (
+                "What is the official name for country code CH?",
+                "/api/v4/Countries/CH",
+                "officialName",
+            ),
+            ("What is the region for country code JP?", "/api/v4/Countries/JP", "region"),
+            ("What about country code BR?", "/api/v4/Countries/BR", "region"),
         ],
     ),
     "currency": (
@@ -77,6 +94,13 @@ def assess(event, expected, calls):
     elif call["target"] != target:
         return False
     value = call.get("value")
+    if type(value) in (int, float):
+        # The UI formats integral floats without a trailing decimal. Compare
+        # complete signed numbers exactly, never substrings or rounded values.
+        numbers = re.findall(
+            r"(?<![\w.+-])[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\d|\.\d)", event["answer"]
+        )
+        return any(Decimal(n) == Decimal(str(value)) for n in numbers)
     return value is not None and bool(
         re.search(
             r"(?<![\d.])" + re.escape(str(value)) + r"(?!\d|\.\d)", event["answer"], re.IGNORECASE

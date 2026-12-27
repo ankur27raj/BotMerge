@@ -21,3 +21,19 @@ def test_currency_compares_path_and_denial_requires_no_read():
     refused = {**event, "kind": "abstain"}
     assert assess(refused, cases[-1], [])
     assert not assess(refused, cases[-1], [read])
+
+
+def test_numeric_results_compare_exact_values_independent_of_trailing_zeroes():
+    case = CASES["currency"][-1][0]
+    event = {
+        "status": 200,
+        "visible": True,
+        "kind": "live",
+        "source": True,
+        "answer": "Value is -38.",
+    }
+    read = {"target": case[1], "value": -38.0}
+    assert assess(event, case, [read])
+    for wrong in (38, -3, -38.1, 8):
+        assert not assess(event, case, [{**read, "value": wrong}])
+    assert not assess({**event, "answer": "Value is -38.14."}, case, [read])
