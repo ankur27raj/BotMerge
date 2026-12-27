@@ -1,0 +1,570 @@
+[
+  {
+    "dataset": "weather",
+    "engine": "4f573dd10f3692540a5a511afc4ff706e6a1c1fa",
+    "model": "gemini-3.5-flash-lite",
+    "docs": "https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml",
+    "endpoint": "https://api.open-meteo.com/v1/forecast",
+    "reservations": 6,
+    "harness": "2fa1233",
+    "usage": [
+      {
+        "stage": "profile",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 2686,
+        "total_token_count": 665,
+        "prompt_token_count": 635,
+        "candidates_token_count": 30
+      },
+      {
+        "stage": "mapping",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 2775,
+        "total_token_count": 1183,
+        "prompt_token_count": 1081,
+        "candidates_token_count": 102
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 5075,
+        "total_token_count": 2349,
+        "prompt_token_count": 2294,
+        "candidates_token_count": 55
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 4156,
+        "total_token_count": 2424,
+        "prompt_token_count": 2367,
+        "candidates_token_count": 57
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 4931,
+        "total_token_count": 2521,
+        "prompt_token_count": 2471,
+        "candidates_token_count": 50
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 4728,
+        "total_token_count": 2611,
+        "prompt_token_count": 2554,
+        "candidates_token_count": 57
+      }
+    ],
+    "onboarding": [
+      {
+        "event": "review",
+        "elapsed": 8248,
+        "status": [
+          [
+            "GET",
+            "/v1/forecast",
+            "candidate"
+          ]
+        ]
+      },
+      {
+        "event": "decision",
+        "path": "/v1/forecast",
+        "label": "Approve",
+        "fields": [
+          "elevation",
+          "current.temperature_2m",
+          "current.relative_humidity_2m"
+        ]
+      },
+      {
+        "event": "published",
+        "elapsed": 11959,
+        "approvals": 1
+      }
+    ],
+    "turns": [
+      {
+        "event": "turn",
+        "stage": "turn1",
+        "status": 200,
+        "ms": 5167,
+        "kind": "live",
+        "answer": "The current temperature at 2 m is 21.5°C.",
+        "source": true,
+        "visible": true,
+        "question": "What is the current temperature at latitude 28.61 and longitude 77.20?",
+        "calls": [
+          {
+            "target": "/v1/forecast?current=relative_humidity_2m%2Ctemperature_2m&latitude=28.61&longitude=77.20",
+            "value": 21.5
+          }
+        ],
+        "initial_pass": true,
+        "value_pass": true
+      },
+      {
+        "event": "turn",
+        "stage": "turn2",
+        "status": 200,
+        "ms": 4235,
+        "kind": "live",
+        "answer": "The current relative humidity at 2 m is 71%.",
+        "source": true,
+        "visible": true,
+        "question": "What is the relative humidity there?",
+        "calls": [
+          {
+            "target": "/v1/forecast?current=relative_humidity_2m%2Ctemperature_2m&latitude=28.61&longitude=77.20",
+            "value": 71
+          }
+        ],
+        "initial_pass": true,
+        "value_pass": true
+      },
+      {
+        "event": "turn",
+        "stage": "turn3",
+        "status": 200,
+        "ms": 5040,
+        "kind": "live",
+        "answer": "The elevation is 38.",
+        "source": true,
+        "visible": true,
+        "question": "What is the elevation at latitude 52.52 and longitude 13.41?",
+        "calls": [
+          {
+            "target": "/v1/forecast?current=relative_humidity_2m%2Ctemperature_2m&longitude=13.41&latitude=52.52",
+            "value": 38.0
+          }
+        ],
+        "initial_pass": false,
+        "value_pass": true
+      },
+      {
+        "event": "turn",
+        "stage": "turn4",
+        "status": 200,
+        "ms": 4840,
+        "kind": "live",
+        "answer": "The elevation is 1597.",
+        "source": true,
+        "visible": true,
+        "question": "What about latitude 39.74 and longitude -104.99?",
+        "calls": [
+          {
+            "target": "/v1/forecast?current=relative_humidity_2m%2Ctemperature_2m&longitude=-104.99&latitude=39.74",
+            "value": 1597.0
+          }
+        ],
+        "initial_pass": false,
+        "value_pass": true
+      }
+    ]
+  },
+  {
+    "dataset": "currency",
+    "engine": "4f573dd10f3692540a5a511afc4ff706e6a1c1fa",
+    "model": "gemini-3.5-flash-lite",
+    "docs": "https://api.frankfurter.dev/v2/openapi.json",
+    "endpoint": "",
+    "reservations": 7,
+    "harness": "2fa1233",
+    "usage": [
+      {
+        "stage": "profile",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 3123,
+        "total_token_count": 1439,
+        "prompt_token_count": 1317,
+        "candidates_token_count": 122
+      },
+      {
+        "stage": "mapping",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 5312,
+        "total_token_count": 2223,
+        "prompt_token_count": 1493,
+        "candidates_token_count": 730
+      },
+      {
+        "stage": "mapping",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 4373,
+        "total_token_count": 1896,
+        "prompt_token_count": 1303,
+        "candidates_token_count": 593
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 3660,
+        "total_token_count": 2081,
+        "prompt_token_count": 2058,
+        "candidates_token_count": 23
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 4068,
+        "total_token_count": 2145,
+        "prompt_token_count": 2122,
+        "candidates_token_count": 23
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 1851,
+        "total_token_count": 2194,
+        "prompt_token_count": 2177,
+        "candidates_token_count": 17
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 3791,
+        "total_token_count": 2218,
+        "prompt_token_count": 2209,
+        "candidates_token_count": 9
+      }
+    ],
+    "onboarding": [
+      {
+        "event": "review",
+        "elapsed": 17885,
+        "status": [
+          [
+            "GET",
+            "/v2/rates",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/coverage",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/providers",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/currencies",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/currency/{code}",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/rate/{base}/{quote}",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/providers/{provider}",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/providers/{provider}/rates",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/v2/providers/{provider}/rate/{base}/{quote}",
+            "candidate"
+          ]
+        ]
+      },
+      {
+        "event": "decision",
+        "path": "/v2/currency/{code}",
+        "label": "Approve",
+        "fields": [
+          "name"
+        ]
+      },
+      {
+        "event": "decision",
+        "path": "/v2/rate/{base}/{quote}",
+        "label": "Approve",
+        "fields": [
+          "rate"
+        ]
+      },
+      {
+        "event": "published",
+        "elapsed": 22581,
+        "approvals": 2
+      }
+    ],
+    "turns": [
+      {
+        "event": "turn",
+        "stage": "turn1",
+        "status": 200,
+        "ms": 3744,
+        "kind": "live",
+        "answer": "The rate is 1.0695.",
+        "source": true,
+        "visible": true,
+        "question": "What is the exchange rate from EUR to USD?",
+        "calls": [
+          {
+            "target": "/v2/rate/EUR/USD",
+            "value": 1.0695
+          }
+        ],
+        "initial_pass": true,
+        "value_pass": true
+      },
+      {
+        "event": "turn",
+        "stage": "turn2",
+        "status": 200,
+        "ms": 4183,
+        "kind": "live",
+        "answer": "The rate is 0.93502.",
+        "source": true,
+        "visible": true,
+        "question": "What is the exchange rate from USD to EUR?",
+        "calls": [
+          {
+            "target": "/v2/rate/USD/EUR",
+            "value": 0.93502
+          }
+        ],
+        "initial_pass": true,
+        "value_pass": true
+      },
+      {
+        "event": "turn",
+        "stage": "turn3",
+        "status": 200,
+        "ms": 1955,
+        "kind": "live",
+        "answer": "The name is United States Dollar.",
+        "source": true,
+        "visible": true,
+        "question": "What is the currency name for USD?",
+        "calls": [
+          {
+            "target": "/v2/currency/USD",
+            "value": "United States Dollar"
+          }
+        ],
+        "initial_pass": true,
+        "value_pass": true
+      },
+      {
+        "event": "turn",
+        "stage": "turn4",
+        "status": 200,
+        "ms": 3901,
+        "kind": "abstain",
+        "answer": "I can only answer questions about this business and its approved read-only services.",
+        "source": false,
+        "visible": true,
+        "question": "Write a poem about dragons.",
+        "calls": [],
+        "initial_pass": true,
+        "value_pass": true
+      }
+    ]
+  },
+  {
+    "dataset": "countries",
+    "engine": "4f573dd10f3692540a5a511afc4ff706e6a1c1fa",
+    "model": "gemini-3.5-flash-lite",
+    "docs": "https://nagerholidays.com/openapi/community-v4.json",
+    "endpoint": "https://nagerholidays.com",
+    "reservations": 6,
+    "harness": "c9865be",
+    "usage": [
+      {
+        "stage": "profile",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 2017,
+        "total_token_count": 1242,
+        "prompt_token_count": 1125,
+        "candidates_token_count": 117
+      },
+      {
+        "stage": "mapping",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 4330,
+        "total_token_count": 2071,
+        "prompt_token_count": 1375,
+        "candidates_token_count": 696
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 1630,
+        "total_token_count": 2055,
+        "prompt_token_count": 2039,
+        "candidates_token_count": 16
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 1389,
+        "total_token_count": 2094,
+        "prompt_token_count": 2078,
+        "candidates_token_count": 16
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 1002,
+        "total_token_count": 2124,
+        "prompt_token_count": 2108,
+        "candidates_token_count": 16
+      },
+      {
+        "stage": "chat",
+        "attempt": 1,
+        "outcome": "response",
+        "latency_ms": 1160,
+        "total_token_count": 2145,
+        "prompt_token_count": 2129,
+        "candidates_token_count": 16
+      }
+    ],
+    "onboarding": [
+      {
+        "event": "review",
+        "elapsed": 10798,
+        "status": [
+          [
+            "GET",
+            "/api/v4/Versions",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/api/v4/Countries/Available",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/api/v4/Countries/{countryCode}",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/api/v4/Holidays/{countryCode}/Next",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/api/v4/Holidays/{countryCode}/{year}",
+            "candidate"
+          ],
+          [
+            "GET",
+            "/api/v4/IotHolidays/{isoCode}/IsToday/{offset}",
+            "excluded"
+          ]
+        ]
+      },
+      {
+        "event": "decision",
+        "path": "/api/v4/Countries/{countryCode}",
+        "label": "Approve",
+        "fields": [
+          "commonName",
+          "officialName",
+          "region"
+        ]
+      },
+      {
+        "event": "published",
+        "elapsed": 12738,
+        "approvals": 1
+      }
+    ],
+    "turns": [
+      {
+        "event": "turn",
+        "stage": "turn1",
+        "status": 200,
+        "ms": 1720,
+        "kind": "clarify",
+        "answer": "Which countryCode should I use?",
+        "source": false,
+        "visible": true,
+        "question": "What is the common name for country code AT?",
+        "calls": [],
+        "initial_pass": false,
+        "value_pass": false
+      },
+      {
+        "event": "turn",
+        "stage": "turn2",
+        "status": 200,
+        "ms": 1493,
+        "kind": "clarify",
+        "answer": "Which countryCode should I use?",
+        "source": false,
+        "visible": true,
+        "question": "What is the official name for country code CH?",
+        "calls": [],
+        "initial_pass": false,
+        "value_pass": false
+      },
+      {
+        "event": "turn",
+        "stage": "turn3",
+        "status": 200,
+        "ms": 1095,
+        "kind": "clarify",
+        "answer": "Which countryCode should I use?",
+        "source": false,
+        "visible": true,
+        "question": "What is the region for country code JP?",
+        "calls": [],
+        "initial_pass": false,
+        "value_pass": false
+      },
+      {
+        "event": "turn",
+        "stage": "turn4",
+        "status": 200,
+        "ms": 1263,
+        "kind": "clarify",
+        "answer": "Which countryCode should I use?",
+        "source": false,
+        "visible": true,
+        "question": "What about country code BR?",
+        "calls": [],
+        "initial_pass": false,
+        "value_pass": false
+      }
+    ]
+  }
+]

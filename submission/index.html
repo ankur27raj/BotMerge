@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BotMerge · Build with Codex</title>
+<style>
+:root{--ink:#113a30;--mute:#435f57;--lime:#d6ef89;--accent:#10714e;--paper:#f2f7f2}
+*{box-sizing:border-box}body{margin:0;font:18px/1.47 Arial,Helvetica,sans-serif;color:var(--ink);background:#e8f0ea}
+main{max-width:1080px;margin:auto}section{position:relative;background:white;padding:5.2%;margin:22px 0}
+header,footer,.bar,nav{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+header{margin-bottom:36px}.brand{font-size:26px;font-weight:800;letter-spacing:-1px;display:flex;align-items:center;gap:21px}
+i,i:after{width:17px;height:17px;border:3px solid var(--accent);border-radius:6px;display:block;position:relative}
+i{margin-top:-10px}i:after{content:"";position:absolute;border-color:#76af45;top:7px;left:7px;box-sizing:border-box}
+small, .label, footer{font:bold 12px/1.4 Arial;text-transform:uppercase;letter-spacing:1.55px;color:var(--accent)}
+a{color:#0c6b49;text-underline-offset:3px}a:hover{color:#3a846c}
+.hero{background:var(--ink);color:white;padding:5.4%;position:relative;overflow:hidden;border-radius:24px}
+.hero small{color:var(--lime)}.hero p{max-width:74%;color:#e3efe7;margin-bottom:0}.hero i{position:absolute;right:16%;top:28%;transform:scale(6);border-color:var(--lime)}.hero i:after{border-color:#66c597}
+h1,h2,h3,p{margin-top:0}h1,h2,h3{line-height:1.07;text-wrap:balance}
+h1{max-width:72%;font-size:clamp(38px,5vw,61px);letter-spacing:-.052em;margin:16px 0}
+h2{font-size:35px;letter-spacing:-1.5px;margin-bottom:14px}h3{font-size:21px;margin:9px 0 10px}
+p{margin-bottom:12px;color:var(--mute)}.split{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin:32px 0 25px}
+.split article{border-top:2px solid #c8d9d1;padding-top:14px}
+nav{justify-content:flex-start;margin:24px 0 0;font-size:16px;font-weight:bold}
+.btn{display:inline-block;padding:13px 18px;border-radius:10px;background:var(--lime);text-decoration:none;color:var(--ink)}
+figure{margin:24px 0 14px}img,video{width:100%;display:block;border-radius:16px}
+footer{margin-top:24px;border-top:1px solid #c8d9d1;padding-top:16px;color:var(--mute);font-size:11px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:24px 0}
+.stats div{padding:18px;background:var(--paper);border-radius:15px;font-size:16px}
+strong{color:var(--ink)}.stats strong{display:block;font-size:39px;letter-spacing:-1.8px}
+table{border-collapse:collapse;margin:20px 0 12px;text-align:left;width:100%;font-size:16px}
+th,td{padding:12px 9px;border-bottom:1px solid #d0ded4;vertical-align:top}th{background:var(--ink);color:white}
+td:first-child{font-weight:bold;white-space:nowrap}td:nth-child(2){white-space:nowrap}
+.note{font-size:15px;color:var(--mute)}.callout{padding:20px 22px;border-left:4px solid #a5ca53;background:var(--paper);margin:20px 0}
+.callout p{margin-bottom:0}code{font-size:0.9em}
+@media screen and (max-width:700px){body{font-size:16px}section{margin:8px 0;padding:6%}.hero i{display:none}.hero p,h1{max-width:none}.hero{padding:8%}.split{display:block}.split article{margin:16px 0}.stats div{padding:10px 7px;font-size:13px}.stats strong{font-size:25px}.stats{gap:5px}th,td{font-size:13px;padding:9px 4px}td:first-child{white-space:normal}h2{font-size:29px}.note{font-size:14px}}
+@page{size:A4;margin:0}
+@media print{
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:white;font-size:15px;line-height:1.39}
+section{margin:0;padding:47px 49px;width:210mm;height:297mm;break-after:page}section:last-child{break-after:auto}
+nav,.screen{display:none}
+#results table{margin:14px 0 10px}#results th,#results td{padding:8px 7px}
+#results .callout{margin:14px 0;padding:15px 18px}
+#results .split{margin:17px 0 8px}
+#results .stats{margin:13px 0}
+#results .stats div{padding:12px}
+#results h3{margin-bottom:6px}
+#results .note{font-size:13px}
+#results th:first-child{width:115px}header{margin-bottom:24px}.hero{padding:34px 35px}.hero i{transform:scale(4.8);top:31%}h1{font-size:44px}h2{font-size:30px}h3{font-size:19px}
+.split{margin:23px 0 13px;gap:25px}figure{margin:16px 0 10px}table,.note,.stats div{font-size:14px}.stats strong{font-size:32px}th,td{padding:10px 8px}.stats{margin:18px 0}.stats div{padding:15px}footer{position:absolute;bottom:37px;left:49px;right:49px;font-size:10px}
+}
+</style></head>
+<body><main>
+<section>
+<header><div class="brand"><i></i>BotMerge</div><small>Build with Codex &nbsp; / &nbsp; Project brief</small></header>
+<div class="hero">
+<small>Website knowledge + live data</small>
+<h1>Give your chatbot access to the right API fields.</h1>
+<p>BotMerge reads a website or an OpenAPI document, proposes tools and lets the owner choose exactly what visitors can see.</p><i></i>
+</div>
+<nav><a class="btn" href="#demo">Watch the 78-second demo</a><a href="#results">Test results</a><a href="../output/pdf/BotMerge.pdf">Download brief</a><a href="README.md">Run locally</a></nav>
+<div class="split">
+<article><small>The problem</small><h3>Two kinds of questions</h3><p>A handbook can explain baggage rules. Only a live service can tell a passenger how late a ferry is running. A useful bot needs to know when to consult each source.</p></article>
+<article><small>The approach</small><h3>One configurable gateway</h3><p>Google ADK coordinates discovery and chat. Gemini proposes a read. A Model Context Protocol (MCP) gateway checks access, constructs the GET and filters the result.</p></article>
+</div>
+<figure><img src="architecture.svg" width="1240" height="620" style="height:auto" alt="Owner inputs pass through ADK, Gemini, validation and approval to PostgreSQL. Widget questions use cited passages or checked MCP reads before verified release."></figure>
+<p class="note">The owner can change a source or withdraw a tool without redeploying the engine. Each visitor gets separate session history. The model receives approved context and never supplies credentials.</p>
+<footer><span>BotMerge &nbsp; / &nbsp; Local demonstration</span><span>27 December 2026 &nbsp; · &nbsp; 01 / 02</span></footer>
+</section>
+<section class="screen" id="demo">
+<small>Captured in Chrome</small><h2>From public URLs to a cited answer</h2>
+<p>Watch the owner narrow a tool’s fields and a visitor switch questions. The final example shows a country lookup that failed. This silent walkthrough uses captioned stills from the actual local runs.</p>
+<video controls preload="metadata" aria-label="Captioned walkthrough of BotMerge with weather, currency and country data" src="BotMerge.mp4"></video>
+<nav><a href="BotMerge.mp4" download>Save video</a><a href="README.md#walkthrough-transcript">Read transcript</a><a href="architecture.svg">Open diagram</a></nav>
+</section>
+<section id="results">
+<header><div class="brand"><i></i>BotMerge</div><small>Validation &nbsp; / &nbsp; Frozen engine 4f573dd</small></header>
+<h2>Three APIs, one unchanged engine</h2>
+<p>Each bot started in an empty workspace. The browser supplied only public URLs, reviewed the proposed tools and opened a local chat. All three onboarded. Two answered every test question correctly.</p>
+<div class="stats">
+<div><strong>8 / 12</strong>Visitor tasks passed</div>
+<div><strong>7 / 7</strong>Reads matched the API</div>
+<div><strong>4.21 s</strong>Median passing turn</div>
+</div>
+<table>
+<thead><tr><th>Public service</th><th>Passed</th><th>What happened</th></tr></thead>
+<tbody>
+<tr><td>Open-Meteo</td><td>4 / 4</td><td>Reused coordinates for humidity, then changed locations while retaining the request for elevation.</td></tr>
+<tr><td>Frankfurter</td><td>4 / 4</td><td>Reversed the currency pair, chose another tool for a currency name and declined an unrelated request.</td></tr>
+<tr><td>Nager</td><td>0 / 4</td><td>The country tool published. The argument filter missed all four supplied codes. The widget asked again and issued no GET.</td></tr>
+</tbody></table>
+<p class="note">The initial scorer counted 6/12. Two elevation answers omitted a trailing decimal zero. A numeric comparison of the same saved responses verified both. No product code or prompt changed.</p>
+<div class="callout"><h3>What happens when access changes?</h3><p>In a separate local test, the owner revoked access during a combined reply. The server withheld the buffered answer and returned HTTP 409. A different visitor still received a permitted knowledge answer.</p></div>
+<div class="split">
+<article><small>Transfer test</small><h3>Passenger ferry service</h3><p>A previously unseen synthetic operator scored 13/14. An exact request check flagged the order of two query parameters. A separate audit confirmed both values.</p></article>
+<article><small>Scope</small><h3>Bounded read access</h3><p>Live reads require a supported contract and owner approval. The demo runs locally. Provider quotas, incomplete contracts and missing arguments can prevent answers.</p></article>
+</div>
+<h3>How to verify</h3>
+<p class="note">See submission/README.md to run the scripted demo without a key or try live inference with a billing-disabled project. The public runs used 19 Gemini requests and 37,680 reported tokens.</p>
+<p class="note">Sources &nbsp; <a href="https://open-meteo.com/en/docs">Open-Meteo</a> &nbsp; · &nbsp; <a href="https://frankfurter.dev/">Frankfurter</a> &nbsp; · &nbsp; <a href="https://nagerholidays.com/scalar/">Nager API</a> &nbsp; · &nbsp; Measurements in evidence/priority2-public.json</p>
+<nav><a class="btn" href="README.md">Judge walkthrough</a><a href="../evidence/07-ship.md">Verification log</a><a href="../evidence/05-review.md">Security review</a></nav>
+<footer><span>BotMerge &nbsp; / &nbsp; Gemini 3.5 Flash-Lite</span><span>27 December 2026 &nbsp; · &nbsp; 02 / 02</span></footer>
+</section>
+</main></body></html>

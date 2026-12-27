@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 620" role="img" aria-labelledby="name desc">
+<title id="name">How BotMerge turns a source into an approved answer</title>
+<desc id="desc">An owner provides URLs and documents. ADK coordinates ingestion, extraction and mapping. The owner selects fields and publishes a version in PostgreSQL. At runtime ADK routes a question using that version to a knowledge passage or an approved GET through MCP. The server rechecks access before showing the reply.</desc>
+<defs>
+ <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#518769"/></marker>
+ <style>
+ text{font-family:Arial,Helvetica,sans-serif;fill:#133e33}.cap{font-size:17px;letter-spacing:2.5px;font-weight:bold;fill:#247654}.title{font-size:23px;font-weight:bold}.note{font-size:18px;fill:#38594d}.panel{fill:white;stroke:#bad3c6;stroke-width:1.5}.ink{fill:#103b31}.light{fill:white}.muted{fill:#d3ebe1}.flow{stroke:#518769;stroke-width:2.5;fill:none;marker-end:url(#arrow)}
+ </style>
+</defs>
+<rect width="1240" height="620" rx="28" fill="#f2f7f2"/>
+<text x="34" y="44" class="cap">01    ONBOARDING</text>
+<text x="1205" y="44" text-anchor="end" class="note">One review per published version</text>
+<g transform="translate(32 68)">
+<rect width="241" height="141" rx="16" class="panel"/>
+<text x="22" y="42" class="title">Owner inputs</text><text x="22" y="79" class="note">Website, documents</text><text x="22" y="105" class="note">or OpenAPI URL</text>
+<path d="M241 70H272" class="flow"/>
+<rect x="280" width="266" height="141" rx="16" class="panel"/>
+<text x="301" y="42" class="title">ADK workers</text><text x="301" y="79" class="note">Read sources in parallel,</text><text x="301" y="105" class="note">clean and deduplicate</text>
+<path d="M546 70H577" class="flow"/>
+<rect x="585" width="283" height="141" rx="16" class="panel"/>
+<text x="606" y="42" class="title">Gemini + validation</text><text x="606" y="79" class="note">Ground facts in passages,</text><text x="606" y="105" class="note">propose eligible tools</text>
+<path d="M868 70H899" class="flow"/>
+<rect x="907" width="269" height="141" rx="16" fill="#d8f088"/>
+<text x="929" y="42" class="title">Owner approval</text><text x="929" y="79" class="note">Choose operations</text><text x="929" y="105" class="note">and permitted fields</text>
+</g>
+<path d="M1074 209V238" class="flow"/>
+<rect x="32" y="244" width="1176" height="78" rx="15" class="ink"/>
+<text x="55" y="292" class="title light">PostgreSQL</text><text x="252" y="292" class="note muted">Bot version, indexed passages, compact profile, approved manifests and grants</text>
+<path d="M432 322V400" class="flow"/>
+<text x="34" y="374" class="cap">02    EACH TURN</text><text x="1205" y="374" text-anchor="end" class="note">Credentials stay on the server</text>
+<g transform="translate(32 408)">
+<rect width="222" height="158" rx="16" class="panel"/>
+<text x="20" y="45" class="title">Chat widget</text><text x="20" y="82" class="note">Visitor question</text><text x="20" y="110" class="note">and session</text>
+<path d="M222 79H253" class="flow"/>
+<rect x="261" width="278" height="158" rx="16" class="panel"/>
+<text x="283" y="45" class="title">ADK + Gemini</text><text x="283" y="82" class="note">Use scoped history,</text><text x="283" y="110" class="note">select a route or clarify</text>
+<path d="M539 79H561V35H581" class="flow"/><path d="M561 79V124H581" class="flow"/>
+<rect x="589" y="0" width="262" height="69" rx="15" class="panel"/>
+<text x="720" y="42" class="title" text-anchor="middle">Cited passages</text>
+<rect x="589" y="89" width="262" height="69" rx="15" class="panel"/>
+<text x="720" y="131" class="title" text-anchor="middle">MCP checked GET</text>
+<path d="M851 35H875V79H891 M851 124H875V79H891" class="flow"/>
+<rect x="899" width="277" height="158" rx="16" class="ink"/>
+<text x="921" y="45" class="title light">Verified reply</text><text x="921" y="82" class="note muted">Recheck session, version</text><text x="921" y="110" class="note muted">and grant before release</text>
+</g>
+</svg>

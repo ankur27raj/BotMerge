@@ -1,5 +1,9 @@
 # BotMerge
 
+[Judge guide](submission/README.md) · [Two-page brief](output/pdf/BotMerge.pdf) · [Walkthrough video](submission/BotMerge.mp4) · [Architecture](submission/architecture.svg) · [Public API results and limitations](evidence/07-ship.md)
+
+Open `submission/index.html` locally for the presentation. Run `uv run --frozen python -m demo.verify_submission` after setup to check the frozen files and score the included public receipts offline.
+
 BotMerge discovers customer-facing capabilities from a registered website and authorized API documentation. The local workspace connects a React owner dashboard and an embedded chat widget to PostgreSQL, Gemini and a private MCP gateway.
 
 For a personal walkthrough with dashboard URLs, synthetic inputs, expected answers and usage accounting, see the [manual acceptance guide](docs/MANUAL_ACCEPTANCE.md).
