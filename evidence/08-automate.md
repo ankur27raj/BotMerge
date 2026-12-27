@@ -1,0 +1,7 @@
+# Automate · 27 December 2026
+
+The local command `uv run --frozen python -m demo.verify_submission` verifies frozen and labeled inputs, validates local presentation links and re-evaluates the three saved public datasets. A mismatch fails the command. Running this verifier consumes no provider quota. The [implementation](../demo/verify_submission.py) checks consistency against the supplied package, without independently authenticating the publisher or the upstream services.
+
+Reproduction with live providers is explicit. The [browser script](../eval/public-urls.mjs) receives the test account password over standard input. It submits URL fields, walks review batches, narrows each selection, rejects unrelated tools and publishes locally. It records only post-login screenshots in the private data directory. The [controller](../demo/public_url_check.py) observes actual gateway GETs, separates read and inference counts and caps each workspace at twelve provider attempts. CLI usage and prerequisites are in the [release log](07-ship.md). No deployment pipeline or recurring provider calls were enabled.
+
+The original weather run at `2fa1233` yielded two false negatives on integral floats. The evaluator at `c9865be` compares complete signed numeric values. Tests cover changed parameters, full precision, sign, field values, source attribution and zero reads for a refusal. The original flags and new flags are stored alongside the same received values. The unresolved country tasks remain failures.

@@ -35,3 +35,21 @@ uv run --frozen python -m demo.public_url_check countries --live --data .evidenc
 ~~~
 
 Separate authorization is required for hosting or publication. The [organizer page](https://www.geeksforgeeks.org/build-with-codex) mentions a project, a live repo and a public post. No supplied invitation or submission form establishes the exact cutoff, required artifacts or judge-access conditions. The included package is a proposed set of materials.
+
+## Packaged checkout
+
+A second independent clone of `30820ba` passed locked dependency installation, the production web build, Ruff checks and formatting, mypy, Node syntax, offline verification and 153/153 browser-enabled tests in 87.91 seconds of pytest time. Its tracked tree remained clean. Three new scorer tests account for the change from 150. No application, prompt, retrieval, frontend or dependency change was made during this phase.
+
+~~~sh
+uv sync --frozen --python 3.12
+npm --prefix web ci
+npm --prefix web run build
+uv run --frozen ruff check botmerge demo fixtures tests
+uv run --frozen ruff format --check botmerge demo fixtures tests
+uv run --frozen mypy --ignore-missing-imports --check-untyped-defs botmerge fixtures demo
+node --check eval/public-urls.mjs
+uv run --frozen python -m demo.verify_submission
+BOTMERGE_TEST_BROWSER=1 uv run --frozen pytest -q
+~~~
+
+To regenerate the local source package from the committed tree, run `mkdir -p output/packages` and `git archive --format=zip --prefix=BotMerge/ -o output/packages/BotMerge.zip HEAD`. The archive includes the offline presentation, guide, entry draft, video, PDF, source, lockfiles, tests and redacted evidence. It omits untracked settings, private workspaces and package caches. Extract the directory before opening the presentation.

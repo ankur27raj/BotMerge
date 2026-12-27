@@ -10,3 +10,6 @@ __pycache__/
 .mypy_cache/
 *.egg-info/
 .DS_Store
+
+# Locally generated source archives
+/output/packages/
