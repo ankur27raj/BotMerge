@@ -1,0 +1,546 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "frozen": "4f573dd10f3692540a5a511afc4ff706e6a1c1fa",
+  "dataset": "beacon-v1",
+  "usage_columns": [
+    "stage",
+    "outcome",
+    "provider_http_error",
+    "category",
+    "ms",
+    "prompt",
+    "output",
+    "thoughts",
+    "total"
+  ],
+  "turn_columns": [
+    "id",
+    "http",
+    "mode",
+    "ms",
+    "render_ms",
+    "upstream_calls",
+    "failed_checks"
+  ],
+  "admission_columns": [
+    "group",
+    "session_ms",
+    "host_to_widget_ms",
+    "owner_api_http"
+  ],
+  "runs": [
+    {
+      "run": "run-1",
+      "input": "website",
+      "stage": "published",
+      "passages": 12,
+      "diagnostics": [],
+      "review_events": [
+        {
+          "event": "review",
+          "stage": "basic",
+          "ms": 5743,
+          "n": 1
+        },
+        {
+          "event": "published",
+          "stage": "basic",
+          "ms": 6609,
+          "n": 1
+        },
+        {
+          "event": "review",
+          "stage": "mapping",
+          "ms": 4256,
+          "n": 6
+        },
+        {
+          "event": "decision",
+          "key": "GET /delays",
+          "action": "Approve",
+          "n": 6
+        },
+        {
+          "event": "decision",
+          "key": "GET /routes/{route}",
+          "action": "Approve",
+          "n": 6
+        },
+        {
+          "event": "published",
+          "stage": "mapping",
+          "ms": 4525,
+          "n": 6
+        }
+      ],
+      "unattempted": [],
+      "fixture_updates": 1,
+      "first_read_ms": 19140,
+      "usage": [
+        [
+          "profile",
+          "response",
+          null,
+          null,
+          4885,
+          769,
+          725,
+          null,
+          1494
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          3381,
+          1964,
+          28,
+          null,
+          1992
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2956,
+          2074,
+          28,
+          null,
+          2102
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2841,
+          2087,
+          27,
+          null,
+          2114
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          927,
+          2095,
+          28,
+          null,
+          2123
+        ],
+        [
+          "mapping",
+          "response",
+          null,
+          null,
+          3640,
+          936,
+          259,
+          null,
+          1195
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          3128,
+          2391,
+          15,
+          null,
+          2406
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          3711,
+          2515,
+          35,
+          null,
+          2550
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1159,
+          2556,
+          35,
+          null,
+          2591
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2836,
+          2633,
+          29,
+          null,
+          2662
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2986,
+          2613,
+          9,
+          null,
+          2622
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          3457,
+          2497,
+          29,
+          null,
+          2526
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2221,
+          2560,
+          29,
+          null,
+          2589
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2510,
+          2639,
+          34,
+          null,
+          2673
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          2802,
+          2601,
+          9,
+          null,
+          2610
+        ],
+        [
+          "chat",
+          "response",
+          null,
+          null,
+          1482,
+          2624,
+          25,
+          null,
+          2649
+        ]
+      ],
+      "tokens_reported": 36898,
+      "admissions": [
+        [
+          "b",
+          6,
+          103,
+          401
+        ],
+        [
+          "c",
+          4,
+          101,
+          401
+        ],
+        [
+          "w",
+          5,
+          105,
+          401
+        ]
+      ],
+      "upstream_count": 6,
+      "cache_misses": [
+        2,
+        2
+      ],
+      "sessions": 3,
+      "retry_attempts": [],
+      "plan_events": [],
+      "profile_counts": {
+        "facts": 10,
+        "terminology": 3,
+        "journeys": 2,
+        "gaps": 0
+      },
+      "linked_qualifications": 1,
+      "retrieval": {
+        "b1": {
+          "positions": [
+            1
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b2": {
+          "positions": [
+            7,
+            6
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "b3": {
+          "positions": [
+            11
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w3": {
+          "positions": [
+            5,
+            3,
+            8
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        },
+        "w5": {
+          "positions": [
+            10,
+            6,
+            7
+          ],
+          "conflict_sources": 0,
+          "hit": true
+        }
+      },
+      "covered_facts": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "invented_gaps": [],
+      "operations": {
+        "GET /delays": {
+          "status": "candidate",
+          "fields": [
+            "delay_minutes"
+          ],
+          "inputs": [
+            {
+              "name": "route",
+              "location": "query",
+              "required": true
+            },
+            {
+              "name": "sailing",
+              "location": "query",
+              "required": true
+            }
+          ]
+        },
+        "GET /ticket": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "POST /bookings": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "GET /admin/manifest": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": []
+        },
+        "GET /routes/{route}": {
+          "status": "candidate",
+          "fields": [
+            "departure_pier",
+            "vessel_name"
+          ],
+          "inputs": [
+            {
+              "name": "route",
+              "location": "path",
+              "required": true
+            }
+          ]
+        },
+        "GET /cancel/{ticket}": {
+          "status": "excluded",
+          "fields": [],
+          "inputs": [
+            {
+              "name": "ticket",
+              "location": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "precise_dispositions": 6,
+      "turns": [
+        [
+          "b1",
+          200,
+          "static",
+          3454,
+          3470,
+          0,
+          []
+        ],
+        [
+          "b2",
+          200,
+          "static",
+          3011,
+          3018,
+          0,
+          []
+        ],
+        [
+          "b3",
+          200,
+          "static",
+          2908,
+          2914,
+          0,
+          []
+        ],
+        [
+          "b4",
+          200,
+          "abstain",
+          993,
+          1002,
+          0,
+          []
+        ],
+        [
+          "c1",
+          200,
+          "clarify",
+          3213,
+          3225,
+          0,
+          []
+        ],
+        [
+          "c2",
+          200,
+          "live",
+          3788,
+          3797,
+          1,
+          []
+        ],
+        [
+          "c3",
+          200,
+          "live",
+          1222,
+          1230,
+          1,
+          []
+        ],
+        [
+          "c4",
+          200,
+          "live",
+          2895,
+          2903,
+          1,
+          [
+            "dispatch"
+          ]
+        ],
+        [
+          "c5",
+          200,
+          "abstain",
+          3053,
+          3062,
+          0,
+          []
+        ],
+        [
+          "w1",
+          200,
+          "live",
+          3529,
+          3544,
+          1,
+          []
+        ],
+        [
+          "w2",
+          200,
+          "live",
+          2296,
+          2304,
+          1,
+          []
+        ],
+        [
+          "w3",
+          200,
+          "combined",
+          2594,
+          2601,
+          1,
+          []
+        ],
+        [
+          "w4",
+          200,
+          "abstain",
+          2877,
+          2885,
+          0,
+          []
+        ],
+        [
+          "w5",
+          200,
+          "static",
+          1574,
+          1583,
+          0,
+          []
+        ]
+      ],
+      "completed": 13,
+      "median_p95_ms": [
+        2901.5,
+        3788
+      ]
+    }
+  ]
+}

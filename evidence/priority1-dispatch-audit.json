@@ -1,0 +1,16 @@
+{
+  "b1": "no_call",
+  "b2": "no_call",
+  "b3": "no_call",
+  "b4": "no_call",
+  "c1": "no_call",
+  "c2": "identical",
+  "c3": "identical",
+  "c4": "query_order_only",
+  "c5": "no_call",
+  "w1": "identical",
+  "w2": "identical",
+  "w3": "identical",
+  "w4": "no_call",
+  "w5": "no_call"
+}
