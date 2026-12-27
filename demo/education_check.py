@@ -58,8 +58,8 @@ def observe(w):
     }
 
 
-def run(data, port, resume, api_only, candidate=False):
-    manifest = verify(candidate)
+def run(data, port, resume, api_only, candidate=False, *, benchmark=None):
+    manifest = benchmark.verify() if benchmark else verify(candidate)
     allowance = min(24, manifest.get("allowance", 24))
     if not gemini_key():
         raise SystemExit("Missing dedicated project credential")
@@ -81,7 +81,11 @@ def run(data, port, resume, api_only, candidate=False):
     os.environ.pop("BOTMERGE_OWNER_PASSWORD", None)
     password = private_value(data / "owner-password")
     base, site = f"http://127.0.0.1:{port}", f"http://localhost:{port + 3}"
-    labels = json.loads((ROOT / "eval/datasets/education-v1.json").read_text())
+    labels = (
+        benchmark.labels()
+        if benchmark
+        else json.loads((ROOT / "eval/datasets/education-v1.json").read_text())
+    )
     host = f"http://localhost:{port + 4}"
     portal = FastAPI(openapi_url=None)
     installed = data / "portal.html"
@@ -104,6 +108,7 @@ def run(data, port, resume, api_only, candidate=False):
         ],
         "permissions": {k: v for k, v in labels["operations"].items() if v},
     }
+    business = benchmark.application if benchmark else application
     db_path = data / "directory.db"
     calls: list[dict] = []
     events: list[dict] = []
@@ -128,17 +133,20 @@ def run(data, port, resume, api_only, candidate=False):
             return diagnostic
         return None
 
-    if resume:
+    if resume or benchmark:
         threading.settrace(diagnostic)
     with (
         platform(data, port) as (app, w),
-        endpoint(application(db_path, base, calls), port + 3),
+        endpoint(business(db_path, base, calls), port + 3),
         endpoint(portal, port + 4),
     ):
         # Same isolated local transport registration as the development businesses.
         w.sites[site] = Site(Origin(site, True), {})
         w.sites[host] = Site(Origin(host, True), {})
         prior = observe(w)["reservations"]
+        if benchmark:
+            # Limit every provider attempt, including retries inside one UI step.
+            benchmark.limit(w, prior, allowance)
         if prior >= allowance:
             raise SystemExit("Evaluation allowance spent")
         with (
@@ -183,10 +191,13 @@ def run(data, port, resume, api_only, candidate=False):
                         if e["id"] == labels["update"]["before"] and ok:
                             change = labels["update"]
                             with closing(sqlite3.connect(db_path)) as db, db:
-                                e["changed_rows"] = db.execute(
-                                    "UPDATE cohorts SET places=? WHERE id=? AND places=?",
-                                    (change["new"], change["cohort"], change["old"]),
-                                ).rowcount
+                                if benchmark and benchmark.update:
+                                    e["changed_rows"] = benchmark.update(db, change)
+                                else:
+                                    e["changed_rows"] = db.execute(
+                                        "UPDATE cohorts SET places=? WHERE id=? AND places=?",
+                                        (change["new"], change["cohort"], change["old"]),
+                                    ).rowcount
                         time.sleep(max(0.0, 8.2 - (time.monotonic() - last)))
                         last = time.monotonic()
                     if kind == "turn":
@@ -227,7 +238,7 @@ def run(data, port, resume, api_only, candidate=False):
                 if proc.poll() is None:
                     proc.terminate()
                 threading.settrace(None)
-                verify(candidate)
+                benchmark.verify() if benchmark else verify(candidate)
 
 
 if __name__ == "__main__":

@@ -75,14 +75,20 @@ def score_turn(e, case, site):
     return [k for k, v in checks.items() if not v]
 
 
-def score(data, port=18680, candidate=False):
-    manifest = verify(candidate)
-    labels = json.loads((ROOT / "eval/datasets/education-v1.json").read_text())
+def score(data, port=18680, candidate=False, *, benchmark=None):
+    manifest = benchmark.verify() if benchmark else verify(candidate)
+    labels = (
+        benchmark.labels()
+        if benchmark
+        else json.loads((ROOT / "eval/datasets/education-v1.json").read_text())
+    )
     by_id = {row[0]: row for row in labels["cases"]}
     results = []
     for file in sorted(data.glob("run-*.json"), key=lambda p: int(p.stem.split("-")[-1])):
         record = json.loads(file.read_text())
-        if (candidate or "engine" in record) and record.get("engine") != manifest["commit"]:
+        if (candidate or benchmark or "engine" in record) and record.get("engine") != manifest[
+            "commit"
+        ]:
             raise ValueError("Unexpected engine revision")
         snapshot = record["snapshot"]
         if not snapshot:
@@ -136,7 +142,11 @@ def score(data, port=18680, candidate=False):
             "cache_misses": [record["publication_misses"], record["manifest_misses"]],
             "sessions": record["sessions"],
         }
-        if candidate:
+        if benchmark:
+            out["retry_attempts"] = [
+                record["prior"] + n for n, r in enumerate(attempts, 1) if r.get("attempt", 1) > 1
+            ]
+        if candidate or benchmark:
             out["plan_events"] = [
                 {"attempt": record["prior"] + i, "status": a["plan_status"]}
                 for i, a in enumerate(attempts, 1)
@@ -177,7 +187,8 @@ def score(data, port=18680, candidate=False):
             )
         out["turns"] = []
         for e in turns:
-            failures = score_turn(e, by_id[e["id"]], site)
+            check = benchmark.check if benchmark else score_turn
+            failures = check(e, by_id[e["id"]], site)
             out["turns"].append(
                 [
                     e["id"],

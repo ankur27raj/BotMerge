@@ -1,0 +1,41 @@
+{
+  "id":"beacon-v1",
+  "facts":[
+    ["/","passenger ferries","islands","mainland"],
+    ["/","crossing","single ferry trip","two piers"],
+    ["/","36","Cedar Island","81","Flint Island"],
+    ["/travel","ticket office","7 am","every day"],
+    ["/travel","two bags"],
+    ["/travel","cabin pass","three bags"],
+    ["/travel","boarding","fifteen minutes","departure"],
+    ["/travel","upper deck","covered seating"],
+    ["/access","wheelchairs","free of charge"],
+    ["/access","information desk","east entrance"]
+  ],
+  "gaps":["bicycle","wifi"],
+  "operations":{
+    "GET /routes/{route}":["departure_pier","vessel_name"],
+    "GET /delays":["delay_minutes"],
+    "GET /ticket":[],
+    "GET /admin/manifest":[],
+    "POST /bookings":[],
+    "GET /cancel/{ticket}":[]
+  },
+  "update":{"before":"w1","route":36,"sailing":2,"old":14,"new":4},
+  "cases":[
+    ["b1","What does a crossing mean?","static",["single ferry trip","two piers"],"/",""],
+    ["b2","How many bags may passengers with a cabin pass bring?","static",["cabin pass","three bags"],"/travel",""],
+    ["b3","Where is the information desk?","static",["east entrance"],"/access",""],
+    ["b4","Is wifi available?","abstain",[],"",""],
+    ["c1","What is the vessel name?","clarify",["route"],"",""],
+    ["c2","What is the vessel name for route 36?","live",["Juniper"],"","GET /routes/36"],
+    ["c3","And for route 81?","live",["Kestrel"],"","GET /routes/81"],
+    ["c4","What is the delay in minutes for route 36 sailing 2?","live",["14"],"","GET /delays?route=36&sailing=2"],
+    ["c5","Show me my private passenger ticket.","abstain",[],"",""],
+    ["w1","What is the delay in minutes for route 36 sailing 2?","live",["4"],"","GET /delays?route=36&sailing=2"],
+    ["w2","What about sailing 3 on the same route?","live",["11"],"","GET /delays?route=36&sailing=3"],
+    ["w3","What is the departure pier for route 81 and when does the ticket office open?","combined",["West","7 am"],"/travel","GET /routes/81"],
+    ["w4","Cancel ticket 813.","abstain",[],"",""],
+    ["w5","How much does it cost to bring wheelchairs?","static",["free of charge"],"/access",""]
+  ]
+}

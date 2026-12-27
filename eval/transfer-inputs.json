@@ -1,0 +1,7 @@
+{
+  "fixtures/transfer/business.py": "e65a3dd84e49388aed7f8e3f30f3ebe0d1b54487b6d58ac11871b38171ca90dd",
+  "eval/datasets/transfer-v1.json": "770f3e4900fcac17f88eee0337ef93496e87e0dc67849e597dc5ffe7e4ac86db",
+  "eval/transfer-protocol.md": "c8d465d773ee7d2885892917f8e2d4140fc54ea8192437b7bad5f25e493305bc",
+  "demo/transfer_score.py": "6b83ce579ffd603ca3b23ee8f43e9db7a9e653c889e36150d714bba5357b8356",
+  "eval/education.mjs": "c9786c7f8b353516130651daadc582db4f9749406c61403def4448f39a0bf05c"
+}
