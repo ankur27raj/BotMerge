@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: botmerge
+    runtime: python
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: >-
+      uv sync --frozen --no-dev --no-install-project &&
+      npm --prefix web ci --include=dev --no-audit --no-fund &&
+      npm --prefix web run build
+    startCommand: .venv/bin/python -m deploy.render
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.16"
+      - key: UV_VERSION
+        value: "0.14.0"
+      - key: NODE_VERSION
+        value: "24"
+      - key: UV_PROJECT_ENVIRONMENT
+        value: .venv
+      - key: PGSSLROOTCERT
+        value: system
+      - key: DATABASE_URL
+        sync: false
+      - key: BOTMERGE_GEMINI_API_KEY
+        sync: false
+      - key: BOTMERGE_OWNER_PASSWORD
+        generateValue: true
+      - key: BOTMERGE_INVITE_KEY
+        generateValue: true

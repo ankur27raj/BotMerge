@@ -8,6 +8,10 @@ BotMerge discovers customer-facing capabilities from a registered website and au
 
 For a personal walkthrough with dashboard URLs, synthetic inputs, expected answers and usage accounting, see the [manual acceptance guide](docs/MANUAL_ACCEPTANCE.md).
 
+## Deploy on Render
+
+Follow the [Render setup and verification guide](docs/RENDER.md). The [Blueprint](render.yaml) builds the dashboard and runs one Free web service. Supply a direct TLS PostgreSQL URL and a billing-disabled Gemini key. Render generates the initial owner password and invitation signing key. Local demo data stays on your machine.
+
 ## Run the owner dashboard
 
 Use Python 3.12, uv and Node 22.12 or later. Use the dedicated billing-disabled project. After sign-in, open **Gemini settings** and save a workspace key. The dashboard stores this override in a private file in its data directory. Removing the override restores the inherited setting. For the standalone evaluators or to share a default with the dashboard, set `BOTMERGE_GEMINI_API_KEY` in the launch environment or enter one literal `BOTMERGE_GEMINI_API_KEY=...` line in the repository-root `.env`. Create the file privately with `(umask 077 && touch .env) && chmod 600 .env`, then edit it locally. Git ignores this file. The environment takes precedence over the repository file. These defaults are resolved on provider initialization, including after file rotation. The local workspace uses `gemini-3.5-flash-lite` by default.
@@ -105,9 +109,9 @@ uv run --frozen python -m demo.public_check forecast.yml openapi.json
 
 ~~~sh
 uv run --frozen pytest -q
-uv run --frozen ruff check botmerge demo fixtures tests
-uv run --frozen ruff format --check botmerge demo fixtures tests
-uv run --frozen mypy --ignore-missing-imports --check-untyped-defs botmerge fixtures demo
+uv run --frozen ruff check botmerge demo fixtures tests deploy
+uv run --frozen ruff format --check botmerge demo fixtures tests deploy
+uv run --frozen mypy --ignore-missing-imports --check-untyped-defs botmerge fixtures demo deploy
 ~~~
 
 For a deterministic browser regression, build the frontend, install Chrome or Chromium, and run the following command. The test signs in, injects one mapping failure, retries via the UI, publishes, calls the gateway, revokes and unpublishes. Set `BOTMERGE_CHROME_PATH` if Chrome is in a nonstandard location. It uses local ports 18930–18932 by default, configurable with `BOTMERGE_TEST_PORT`.
