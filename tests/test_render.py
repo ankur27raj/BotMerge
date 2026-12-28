@@ -29,7 +29,7 @@ def test_blueprint(monkeypatch):
     assert service["healthCheckPath"] == "/healthz"
     for item in service["envVars"]:
         name = item["key"]
-        if name in ("DATABASE_URL", "BOTMERGE_GEMINI_API_KEY"):
+        if name in ("DATABASE_URL_UNPOOLED", "BOTMERGE_GEMINI_API_KEY"):
             assert item == {"key": name, "sync": False}
         elif name.startswith("BOTMERGE_"):
             assert item == {"key": name, "generateValue": True}
@@ -45,6 +45,7 @@ def test_blueprint(monkeypatch):
 
 
 def test_require_direct_tls_and_redact_errors(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
     secret = uuid4().hex
     direct = f"postgresql://app:{secret}@database.example/app"
     for invalid in (

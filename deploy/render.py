@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
 
+import certifi
 import psycopg
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -45,7 +46,8 @@ def public_url():
 def database_url():
     # Share verified TLS settings with ADK's SQLAlchemy connections. Session locks
     # require a direct connection, including during a long-running onboarding step.
-    url = required("DATABASE_URL")
+    key = "DATABASE_URL_UNPOOLED" if "DATABASE_URL_UNPOOLED" in os.environ else "DATABASE_URL"
+    url = required(key)
     try:
         db = conninfo_to_dict(url)
         if (
@@ -62,7 +64,7 @@ def database_url():
             return make_conninfo(url, sslmode="verify-full", connect_timeout=10)
     except psycopg.Error:
         pass
-    raise SystemExit("DATABASE_URL must be a direct TLS PostgreSQL URL with credentials")
+    raise SystemExit(f"{key} must be a direct TLS PostgreSQL URL with credentials")
 
 
 @contextmanager
@@ -178,21 +180,24 @@ def platform(base, dsn):
         yield app
 
 
-def main():
+def main(*, loopback=False):
     os.umask(0o077)
-    port = os.getenv("PORT", "10000")
+    port = os.getenv("PORT", "8790" if loopback else "10000")
     if not port.isdecimal() or not 1024 <= int(port) <= 65535:
         raise SystemExit("Invalid PORT")
     try:
-        base, dsn = public_url(), database_url()
+        base = f"http://127.0.0.1:{int(port)}" if loopback else public_url()
+        dsn = database_url()
         # ADK forwards sslmode, but uses libpq defaults for the CA and channel binding.
-        os.environ.setdefault("PGSSLROOTCERT", "system")
+        os.environ.setdefault("PGSSLROOTCERT", certifi.where())
         if binding := conninfo_to_dict(dsn).get("channel_binding"):
             os.environ["PGCHANNELBINDING"] = str(binding)
         with platform(base, dsn) as app:
+            if loopback:
+                print(f"Neon workspace: {base}/", flush=True)
             uvicorn.run(
                 app,
-                host="0.0.0.0",
+                host="127.0.0.1" if loopback else "0.0.0.0",
                 port=int(port),
                 proxy_headers=False,
                 access_log=False,

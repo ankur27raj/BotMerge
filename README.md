@@ -8,6 +8,20 @@ BotMerge discovers customer-facing capabilities from a registered website and au
 
 For a personal walkthrough with dashboard URLs, synthetic inputs, expected answers and usage accounting, see the [manual acceptance guide](docs/MANUAL_ACCEPTANCE.md).
 
+## Run with Neon Postgres
+
+The root commands use Neon for durable state. Use Python 3.12, uv and Node 22.12 or newer. If the checkout already has a private Neon `.env` you can start here.
+
+~~~sh
+npm ci
+npm run build
+npm start
+~~~
+
+Open [the dashboard](http://127.0.0.1:8790/). On first use of an empty database, choose **Use an existing local password file** and select `.botmerge/neon/owner-password`. On macOS, press Cmd+Shift+G in the file picker to open the hidden directory. Change the password after signing in. On a previously initialized database, use that owner's current password. Stopping the local server with Ctrl+C allows Neon to idle.
+
+On another checkout, link the intended project and branch using the Neon CLI and pull its private settings before starting. Follow the [Neon guide](docs/NEON.md). The local demo below uses an independent database and includes test sites.
+
 ## Deploy on Render
 
 Follow the [Render setup and verification guide](docs/RENDER.md). The [Blueprint](render.yaml) builds the dashboard and runs one Free web service. Supply a direct TLS PostgreSQL URL and a billing-disabled Gemini key. Render generates the initial owner password and invitation signing key. Local demo data stays on your machine.

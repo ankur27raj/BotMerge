@@ -1,21 +1,21 @@
 # Deploy BotMerge on Render
 
-Use this setup for a controlled demo with synthetic data. The [Blueprint](../render.yaml) runs one Free Python web service with the dashboard, widget, background onboarding and a private MCP gateway. Bring an empty PostgreSQL database and a billing-disabled Gemini key. The service starts with a new workspace. Your local bots, owner password, fixtures and `.env` stay on your machine.
+Use this setup for a controlled demo with synthetic data. The [Blueprint](../render.yaml) runs one Free Python web service with the dashboard, widget, background onboarding and a private MCP gateway. Use the [linked Neon database](NEON.md) or a dedicated empty PostgreSQL database and a billing-disabled Gemini key. An initialized database keeps its owner and bots. Your local bots, owner password, fixtures and `.env` stay on your machine.
 
 ## First deployment
 
 1. Make the reviewed commit available on a Git branch that Render can read. A private repository works. Check that the branch contains `render.yaml` and `deploy/render.py`. Never upload `.env`, `.botmerge/`, database exports or raw evidence.
-2. Create a dedicated [Neon Free](https://neon.com/pricing) project near your Render region, or use a compatible existing PostgreSQL service. Under **Connect**, turn **Connection pooling** off and copy the complete direct connection string. Keep the password URL-encoded. BotMerge uses session-level advisory locks, which [transaction pooling cannot preserve](https://neon.com/docs/connect/connection-pooling). The database role needs permission to create and update tables and indexes in its own schema.
+2. Use your existing linked Neon project and branch. For a separate workspace, you can create a [Neon Free](https://neon.com/pricing) project near the Render service. Under **Connect**, turn **Connection pooling** off and copy the complete direct connection string. Keep the password URL-encoded. BotMerge uses session-level advisory locks, which [transaction pooling cannot preserve](https://neon.com/docs/connect/connection-pooling). The database role needs permission to create and update tables and indexes in its own schema.
 3. In the [Render dashboard](https://dashboard.render.com/), select **New → Blueprint**, connect the repository, choose the reviewed branch, and keep the root `render.yaml`. Review the [Blueprint setup steps](https://render.com/docs/infrastructure-as-code). Expect **one Free web service** and no additional resources. Leave automatic sync off if you want to review Blueprint changes before applying them.
 4. Supply the two private values below in Render. Confirm the plan before applying the Blueprint. Wait for **Live** and open the service's HTTPS URL.
-5. In the service's **Environment** settings, privately retrieve the generated `BOTMERGE_OWNER_PASSWORD`. Sign in at the root URL and select **Change password**. Save the new password in a password manager. The initial value only creates a missing owner. Redeploying or editing this variable cannot reset an existing password.
+5. **If you already started BotMerge on this Neon database**, use your existing Neon workspace password or its local owner-password file. On a new, empty database, privately retrieve the generated `BOTMERGE_OWNER_PASSWORD` in Render's **Environment** settings. Sign in at the root URL and select **Change password**. Save the new password in a password manager. The initial value only creates a missing owner. Redeploying or editing this variable cannot reset an existing password.
 
 | Prompt | Value |
 | --- | --- |
-| `DATABASE_URL` | Direct `postgresql://` URI with user, password, host and database. Neon’s `sslmode=require&channel_binding=require` is supported. The launcher enforces certificate and hostname verification. |
+| `DATABASE_URL_UNPOOLED` | Direct `postgresql://` URI with user, password, host and database. Neon’s `sslmode=require&channel_binding=require` is supported. The launcher enforces certificate and hostname verification. |
 | `BOTMERGE_GEMINI_API_KEY` | Key for the dedicated billing-disabled project. Rotate through Render’s environment settings and redeploy. |
 
-Render also generates `BOTMERGE_INVITE_KEY`. Preserve it across restarts. Changing it invalidates outstanding signed invitations. Keep all secrets on the server and out of build logs and frontend variables. [Blueprint environment settings](https://render.com/docs/blueprint-spec)
+Stop any local BotMerge process using this same database before running the hosted instance. Render also generates `BOTMERGE_INVITE_KEY`. Reissue invitations after changing hosts. Preserve it across restarts. Changing it invalidates outstanding signed invitations. Keep all secrets on the server and out of build logs and frontend variables. [Blueprint environment settings](https://render.com/docs/blueprint-spec)
 
 ## Verify before sharing access
 

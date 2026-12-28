@@ -13,3 +13,5 @@ __pycache__/
 
 # Locally generated source archives
 /output/packages/
+.neon
+node_modules/

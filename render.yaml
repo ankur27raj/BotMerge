@@ -20,9 +20,7 @@ services:
         value: "24"
       - key: UV_PROJECT_ENVIRONMENT
         value: .venv
-      - key: PGSSLROOTCERT
-        value: system
-      - key: DATABASE_URL
+      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: BOTMERGE_GEMINI_API_KEY
         sync: false
