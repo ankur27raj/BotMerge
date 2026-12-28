@@ -1,5 +1,7 @@
 # Build status
 
+**28 December · Tester signup.** Render and Neon users can create independent workspaces, sign back in, manage bots and test a published preview. Two browser profiles verified isolation. The shared daily model budget includes ceilings of 12 per tester workspace and 48 for all testers combined. Local browser regressions passed 165/165 using scripted inference. The historical verifier passed separately on the pre-signup snapshot. No push or hosted deployment. [Test results](../evidence/workspace-signup.md) · [Access instructions](RENDER.md#test-with-a-separate-account)
+
 **28 December · Neon PostgreSQL connected.** The requested production branch passed local app sign-in, restart persistence, logout and ADK session checks over verified TLS. A synthetic bot reached publication and widget admission in a disposable Neon schema with scripted inference. The schema was removed. Root npm build and all 162 browser-enabled regressions passed. No local bot migration or Render deployment. [Setup](NEON.md) · [Outputs and failures](../evidence/neon.md)
 
 **27 December · Render preparation.** [Blueprint and setup](RENDER.md) ready for a controlled deployment. The isolated production build, schema validation, local TLS startup, ADK session creation and outage check passed. A browser timeout passed on isolated retry. The final suite passed 158/158 with scripted inference, alongside lint, formatting, mypy and all 57 frozen files. No deployment or push. [Evidence and remaining hosted checks](../evidence/render.md)

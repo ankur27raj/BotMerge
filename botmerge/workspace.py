@@ -75,6 +75,7 @@ class Workspace:
         self.registry = registry
         self.sites = sites
         self.key_directory: Path | None = None
+        self.primary_tenant: UUID | None = None
         self.generator = generator
         self._published = lru_cache(maxsize=64)(self._read_publication)
         self._publication_lock = Lock()
@@ -473,25 +474,47 @@ class Workspace:
                 (tenant,),
             ).fetchall()
 
-    def reserve_generation(self):
-        # One ledger for the dedicated local instance. Reserve before the provider call.
+    def reserve_generation(self, tenant=None):
+        # Lock the shared daily row first. Refused tester reservations roll back
+        # both counters, including when a provider retry races another worker.
         with self.connect() as db:
-            if not db.execute("""INSERT INTO bm_model_budget VALUES
+            reservation = db.execute("""INSERT INTO bm_model_budget VALUES
                ((now() AT TIME ZONE 'America/Los_Angeles')::date,1) ON CONFLICT(day)
                DO UPDATE SET attempts=bm_model_budget.attempts+1 WHERE bm_model_budget.attempts<60
-               RETURNING attempts""").fetchone():
+               RETURNING day""").fetchone()
+            if not reservation:
                 raise Conflict("Daily demo inference allowance reached")
+            if self.primary_tenant is None or tenant == self.primary_tenant:
+                return
+            if tenant is None:
+                raise Denied("Workspace required")
+            day = reservation["day"]
+            if not db.execute(
+                """INSERT INTO bm_tester_budget VALUES (%s,%s,1)
+                ON CONFLICT(day,tenant) DO UPDATE SET attempts=bm_tester_budget.attempts+1
+                WHERE bm_tester_budget.attempts<12 RETURNING attempts""",
+                (day, tenant),
+            ).fetchone():
+                raise Conflict("Your workspace has used its 12 daily AI requests.")
+            if (
+                db.execute(
+                    "SELECT SUM(attempts) AS total FROM bm_tester_budget WHERE day=%s", (day,)
+                ).fetchone()["total"]
+                > 48
+            ):
+                raise Conflict("The shared testing allowance has been used for today.")
 
-    def _reserve_retry(self):
+    def _reserve_retry(self, tenant=None):
         try:
-            self.reserve_generation()
+            self.reserve_generation(tenant)
         except Conflict:
             return False
         return True
 
     @contextmanager
     def inference(self, scope):
-        self.reserve_generation()
+        tenant = scope.tenant if scope else None
+        self.reserve_generation(tenant)
         from .orchestration import AdkGeneration
 
         if self.key_directory and self.runtime:
@@ -501,7 +524,7 @@ class Workspace:
         else:
             generator = self.generator()
         if isinstance(generator, AdkGeneration):
-            generator.reserve_retry = self._reserve_retry
+            generator.reserve_retry = lambda: self._reserve_retry(tenant)
         try:
             yield generator
         finally:

@@ -34,7 +34,13 @@ class Input(BaseModel):
 
 
 class Login(Input):
-    password: str = Field(min_length=1, max_length=256)
+    password: str = Field(min_length=1, max_length=256, repr=False)
+    username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{2,31}$")
+
+
+class Signup(Input):
+    username: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{2,31}$")
+    password: str = Field(min_length=12, max_length=256, repr=False)
 
 
 class ProviderKey(Input):
@@ -298,7 +304,11 @@ def make_dashboard(
     start_worker=True,
     open_dashboard=False,
     allow_setup=False,
+    accounts=False,
+    allow_signup=False,
 ):
+    if accounts and (open_dashboard or allow_setup):
+        raise ValueError("Named accounts require an initialized, password-protected workspace")
     local_owner = None
     if open_dashboard:
         if urlsplit(base).hostname != "127.0.0.1":
@@ -311,7 +321,11 @@ def make_dashboard(
             raise ValueError("Local workspace owner is missing")
 
     cookie = "bm_owner_session"
-    login_failures: deque[float] = deque()
+    login_attempts: deque[float] = deque()
+    account_attempts: deque[float] = deque()
+    registrations: deque[float] = deque()
+    # Bound simultaneous Argon2 allocations on a single small instance.
+    auth_lock = asyncio.Lock()
 
     async def worker(stop):
         while not stop.is_set():
@@ -368,15 +382,17 @@ def make_dashboard(
 
     require_owner = Depends(owner)
 
-    def throttle():
+    def throttle(attempts=login_attempts, limit=8):
         if local_owner:
             raise HTTPException(404)
         now = monotonic()
-        while login_failures and login_failures[0] < now - 60:
-            login_failures.popleft()
-        if len(login_failures) >= 8:
-            raise HTTPException(429, "Too many sign-in attempts. Try again in a minute.")
-        login_failures.append(now)
+        while attempts and attempts[0] < now - 60:
+            attempts.popleft()
+        if len(attempts) >= limit:
+            raise HTTPException(
+                429, "Too many attempts. Try again in a minute.", headers={"Retry-After": "60"}
+            )
+        attempts.append(now)
 
     def can_setup(request):
         if (
@@ -392,6 +408,8 @@ def make_dashboard(
 
     @app.get("/v1/setup")
     def setup_state(request: Request):
+        if accounts:
+            return {"available": False, "accounts": True, "signup": allow_signup}
         return {"available": can_setup(request)}
 
     @app.post("/v1/setup")
@@ -399,16 +417,33 @@ def make_dashboard(
         if not can_setup(request):
             raise Denied()
         throttle()
-        await asyncio.to_thread(workspace.create_owner, owner_name, body.password)
-        return await sign_in(body.password)
+        async with auth_lock:
+            await asyncio.to_thread(workspace.create_owner, owner_name, body.password)
+            return await sign_in(owner_name, body.password)
+
+    @app.post("/v1/signup")
+    async def signup(body: Signup):
+        if not accounts or not allow_signup:
+            raise Denied()
+        throttle(registrations, 4)
+        name = body.username.lower()
+        if name == owner_name.casefold():
+            raise Conflict("Choose a different username.")
+        async with auth_lock:
+            try:
+                await asyncio.to_thread(workspace.create_owner, name, body.password)
+            except Conflict:
+                raise Conflict("Username unavailable. Sign in or choose another.") from None
+            return await sign_in(name, body.password)
 
     @app.post("/v1/password")
     async def change_password(body: ChangePassword, user=require_owner):
-        throttle()
-        await asyncio.to_thread(
-            workspace.change_password, user["tenant"], body.current, body.password
-        )
-        return await sign_in(body.password)
+        throttle(login_attempts if user["name"] == owner_name else account_attempts)
+        async with auth_lock:
+            await asyncio.to_thread(
+                workspace.change_password, user["tenant"], body.current, body.password
+            )
+            return await sign_in(user["name"], body.password)
 
     @app.post("/v1/provider")
     def provider(body: ProviderKey, user=require_owner):
@@ -431,14 +466,20 @@ def make_dashboard(
 
     @app.post("/v1/login")
     async def login(body: Login):
-        throttle()
-        return await sign_in(body.password)
+        name = owner_name
+        if body.username is not None:
+            if not accounts or body.username.lower() == owner_name.casefold():
+                raise HTTPException(401, "Sign-in failed")
+            name = body.username.lower()
+        throttle(login_attempts if name == owner_name else account_attempts)
+        async with auth_lock:
+            return await sign_in(name, body.password)
 
-    async def sign_in(password):
-        token = await asyncio.to_thread(workspace.login, owner_name, password)
+    async def sign_in(name, password):
+        token = await asyncio.to_thread(workspace.login, name, password)
         if not token:
             raise HTTPException(401, "Sign-in failed")
-        response = JSONResponse({"owner": owner_name})
+        response = JSONResponse({"owner": name})
         response.set_cookie(
             cookie,
             token,

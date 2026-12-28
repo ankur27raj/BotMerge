@@ -6,15 +6,27 @@ Open [the local presentation](index.html) from an extracted copy of this reposit
 
 A business owner starts with URLs or documents. BotMerge extracts cited knowledge and generates tool definitions for supported read-only operations. The owner controls each operation and field before visitors can use it. The same engine handles website questions, current API results and requests that need both. It requires no provider-specific adapter in the product.
 
+## Try the hosted app
+
+If the host has shared a Render dashboard link, open it and choose **Sign up**. Pick a nickname and a unique password of at least 12 characters. Choose **Create account**, then **New bot**. Use one of the [public examples](#try-the-live-dashboard) below, skipping the local setup steps. You can review, publish and preview your bots without access to the host's account. Use synthetic data only. Each workspace can use up to 12 AI requests per day subject to shared availability.
+
 ## Fast verification without a model key
 
 Run these commands at the repository root using Python 3.12 and uv. The first command needs the locked dependencies or a populated package cache. An ordinary local account is required for the PostgreSQL demos.
 
 ~~~sh
 uv sync --frozen --python 3.12
-uv run --frozen python -m demo.verify_submission
 uv run --frozen python -m demo.run --simulate-owner
 uv run --frozen python -m demo.bridge_check
+~~~
+
+The historical release predates self-service accounts. The integrity checker rejects subsequent changes to the login and storage files by design. From a Git checkout with history, run it against the original submission snapshot in a temporary directory.
+
+~~~sh
+baseline=$(mktemp -d)
+git archive 69f6330 | tar -x -C "$baseline"
+python_bin="$PWD/.venv/bin/python"
+(cd "$baseline" && "$python_bin" -m demo.verify_submission)
 ~~~
 
 The verifier checks 57 frozen files, the locked development inputs, presentation links and recorded answers. It does not contact the providers or prove the authenticity of stored data. The scripted commerce demo changes a database value outside the chatbot and revokes access. The scripted two-user check should return upstream statuses 200, 403, 403 and 200.

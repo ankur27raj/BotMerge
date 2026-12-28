@@ -24,7 +24,7 @@ npm start
 ~~~
 
 1. Open [the local Neon dashboard](http://127.0.0.1:8790/). This binds only to loopback. Set `PORT` in the process environment if another local service uses that port.
-2. A new database gets an owner on the first successful start. Unless you supplied `BOTMERGE_OWNER_PASSWORD`, use **Use an existing local password file** and select `.botmerge/neon/owner-password`. Change the password and keep the new one in a password manager. The file only holds the local bootstrap password. A new file or environment value cannot reset an existing account.
+2. Choose **Sign up** for your own workspace. For the deployment's existing account, select **Original owner sign-in**. A new database gets an owner on the first successful start. Unless you supplied `BOTMERGE_OWNER_PASSWORD`, use **Use an existing local password file** and select `.botmerge/neon/owner-password`. Change the password and keep the new one in a password manager. The file only holds the local bootstrap password. A new file or environment value cannot reset an existing account.
 3. Confirm `/healthz` returns 200, then sign in and create a bot with synthetic material. Review its sources, approve the intended reads and publish. Restart with the same settings to check persistence. Stop the server when finished. While running, the background worker polls the database and can keep compute active.
 4. When switching to [Render](RENDER.md), stop the local server and supply the same direct connection URL through Render’s private settings. A Render-generated initial password will have no effect on the existing account. Reissue external invitations on the new origin.
 

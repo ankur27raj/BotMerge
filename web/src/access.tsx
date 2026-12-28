@@ -4,24 +4,45 @@ import { Alert, Brand } from "./common";
 import { sourceURL } from "./onboarding";
 
 export function Login({ signedIn }: { signedIn: (a: Account) => void }) {
-  const [setup, setSetup] = useState<boolean>();
+  const [access, setAccess] = useState<{
+    available: boolean;
+    accounts?: boolean;
+    signup?: boolean;
+  }>();
+  const [mode, setMode] = useState<"login" | "signup" | "owner">("login");
+  const setup = access?.available;
+  const named = access?.accounts && mode !== "owner";
+  const signup = mode === "signup";
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ available: boolean }>("/v1/setup")
-      .then((r) => setSetup(r.available))
-      .catch(() => setSetup(false));
+    api<{ available: boolean; accounts?: boolean; signup?: boolean }>(
+      "/v1/setup",
+    )
+      .then(setAccess)
+      .catch(() =>
+        setError("Could not load sign-in options. Refresh and try again."),
+      );
   }, []);
+  function switchTo(next: typeof mode) {
+    setMode(next);
+    setPassword("");
+    setError("");
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
-    if (setup && password !== fields.get("confirm"))
+    if ((setup || signup) && password !== fields.get("confirm"))
       return setError("Passwords do not match.");
     setBusy(true);
     setError("");
     try {
-      await api(setup ? "/v1/setup" : "/v1/login", { password });
+      const path = setup ? "/v1/setup" : signup ? "/v1/signup" : "/v1/login";
+      await api(path, {
+        password,
+        ...(named && { username: fields.get("username") }),
+      });
       signedIn(await api<Account>("/v1/me"));
     } catch (err) {
       setError(textError(err));
@@ -34,26 +55,85 @@ export function Login({ signedIn }: { signedIn: (a: Account) => void }) {
       <section className="login-brand">
         <Brand />
         <div>
-          <h1>Your bots</h1>
-          <p>Manage the sources, permissions and websites your chatbots use.</p>
+          <h1>Build your chatbot</h1>
+          <p>
+            Start with a website, document or API. Review what your bot can do,
+            then try it in chat.
+          </p>
         </div>
       </section>
-      <form className="login-form" onSubmit={submit}>
-        <h2>{setup ? "Set up your workspace" : "Sign in"}</h2>
+      <form className="login-form" onSubmit={submit} key={mode}>
+        <h2>
+          {setup
+            ? "Set up your workspace"
+            : signup
+              ? "Create your workspace"
+              : mode === "owner"
+                ? "Owner sign-in"
+                : "Sign in"}
+        </h2>
+        {named && access?.signup && (
+          <p className="login-switch">
+            {signup ? "Already have an account? " : "New to BotMerge? "}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => switchTo(signup ? "login" : "signup")}
+            >
+              {signup ? "Sign in" : "Sign up"}
+            </button>
+          </p>
+        )}
+        {named && (
+          <div>
+            <label>
+              Username
+              <input
+                name="username"
+                aria-describedby={signup ? "username-hint" : undefined}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                minLength={3}
+                maxLength={32}
+                pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,31}"
+                title="Use 3–32 letters, numbers, underscores or hyphens. Start with a letter or number."
+              />
+            </label>
+            {signup && (
+              <p id="username-hint" className="help">
+                Use a nickname, 3–32 characters. Keep personal info out of the
+                demo.
+              </p>
+            )}
+          </div>
+        )}
         {setup && <p>Choose an owner password with at least 12 characters.</p>}
-        <label>
-          Owner password
-          <input
-            type="password"
-            autoComplete={setup ? "new-password" : "current-password"}
-            minLength={12}
-            maxLength={256}
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {setup ? (
+        <div>
+          <label>
+            {named ? "Password" : "Owner password"}
+            <input
+              type="password"
+              aria-describedby={signup ? "password-hint" : undefined}
+              autoComplete={
+                setup || signup ? "new-password" : "current-password"
+              }
+              minLength={12}
+              maxLength={256}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {signup && (
+            <p id="password-hint" className="help">
+              Use at least 12 characters. Save your password, as this demo has
+              no password reset.
+            </p>
+          )}
+        </div>
+        {setup || signup ? (
           <label>
             Confirm password
             <input
@@ -64,32 +144,57 @@ export function Login({ signedIn }: { signedIn: (a: Account) => void }) {
             />
           </label>
         ) : (
-          <details>
-            <summary>Use an existing local password file</summary>
-            <p className="help">
-              Choose the owner-password file from your private workspace folder.
-              You can change the password after signing in.
-            </p>
-            <input
-              aria-label="Local password file"
-              type="file"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                if (f.name !== "owner-password" || f.size > 256)
-                  return setError(
-                    "Choose your workspace’s owner-password file.",
-                  );
-                setPassword((await f.text()).trim());
-                setError("");
-              }}
-            />
-          </details>
+          !named &&
+          access && (
+            <details>
+              <summary>Use an existing local password file</summary>
+              <p className="help">
+                Choose the owner-password file from your private workspace
+                folder. You can change the password after signing in.
+              </p>
+              <input
+                aria-label="Local password file"
+                type="file"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  if (f.name !== "owner-password" || f.size > 256)
+                    return setError(
+                      "Choose your workspace’s owner-password file.",
+                    );
+                  setPassword((await f.text()).trim());
+                  setError("");
+                }}
+              />
+            </details>
+          )
+        )}
+        {signup && (
+          <p className="help">
+            Use synthetic data only. Each workspace has up to 12 AI requests per
+            day, subject to shared availability.
+          </p>
         )}
         <Alert message={error} />
-        <button type="submit" disabled={busy || setup === undefined}>
-          {busy ? "Please wait…" : setup ? "Create workspace" : "Sign in"}
+        <button type="submit" disabled={busy || !access}>
+          {busy || !access
+            ? "Please wait…"
+            : setup
+              ? "Create workspace"
+              : signup
+                ? "Create account"
+                : "Sign in"}
         </button>
+        {access?.accounts && !signup && (
+          <button
+            type="button"
+            className="account-switch"
+            disabled={busy}
+            onClick={() => switchTo(named ? "owner" : "login")}
+          >
+            {named ? "Original owner sign-in" : "Back to user sign-in"}
+          </button>
+        )}
       </form>
     </main>
   );

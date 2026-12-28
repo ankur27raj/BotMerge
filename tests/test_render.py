@@ -107,7 +107,11 @@ async def restart_and_admit(dsn, initial, changed):
         assert (await c.get("/healthz")).status_code == 200
         assert (await c.get("/")).status_code == (await c.get("/embed.js")).status_code == 200
         assert (await c.get("/mcp")).status_code == 404
-        assert (await c.get("/v1/setup")).json() == {"available": False}
+        assert (await c.get("/v1/setup")).json() == {
+            "available": False,
+            "accounts": True,
+            "signup": True,
+        }
         assert (await c.get("/v1/me")).status_code == 401
         assert (await c.get("/", headers={"host": "other.example"})).status_code == 403
         login = {"password": initial}

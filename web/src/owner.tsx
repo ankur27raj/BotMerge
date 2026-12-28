@@ -731,6 +731,7 @@ export function Dashboard() {
             <Brand />
           </a>
           {!account.open_dashboard && <div className="owner-actions">
+          <span className="account-name" title={account.owner}>{account.owner}</span>
           {account.provider&&<button className="signout" onClick={()=>setProvider(true)}>Gemini settings</button>}
           <button className="signout" onClick={()=>setChanging(true)}>Change password</button>
           <button

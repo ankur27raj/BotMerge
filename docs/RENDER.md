@@ -2,13 +2,21 @@
 
 Use this setup for a controlled demo with synthetic data. The [Blueprint](../render.yaml) runs one Free Python web service with the dashboard, widget, background onboarding and a private MCP gateway. Use the [linked Neon database](NEON.md) or a dedicated empty PostgreSQL database and a billing-disabled Gemini key. An initialized database keeps its owner and bots. Your local bots, owner password, fixtures and `.env` stay on your machine.
 
+## Test with a separate account
+
+Give testers the service root URL. They can select **Sign up**, choose a nickname and password, and select **Create account**. Each user gets a separate workspace. Use **New bot** to add an authorized source, review the discovered capabilities, publish, then choose **Preview chat**. Use **Sign out** and return with the same username and password. Usernames are case-insensitive. There is no email collection or password reset. Keep the deployment owner's credentials private.
+
+Signup is enabled by default on the Render and Neon entry points. Set `BOTMERGE_ALLOW_SIGNUP=false` to stop new registrations while keeping existing logins. The local fixture launcher retains its previous owner-only setup. On an existing Render service, deploy the updated commit. Startup creates the additional budget table automatically and preserves existing accounts and publications.
+
+Each server process admits four signup attempts per rolling minute. Tester logins and password changes share a separate eight-attempt minute window from the original owner's. The database enforces 12 model attempts per tester workspace, 48 across all tester workspaces, and 60 overall per Pacific day. Onboarding, preview, external widget inference and provider retries count toward the same allowances. A single person can create multiple accounts. These limits bound model use but do not prevent registration spam or storage abuse. Use synthetic data for the controlled demo.
+
 ## First deployment
 
 1. Make the reviewed commit available on a Git branch that Render can read. A private repository works. Check that the branch contains `render.yaml` and `deploy/render.py`. Never upload `.env`, `.botmerge/`, database exports or raw evidence.
 2. Use your existing linked Neon project and branch. For a separate workspace, you can create a [Neon Free](https://neon.com/pricing) project near the Render service. Under **Connect**, turn **Connection pooling** off and copy the complete direct connection string. Keep the password URL-encoded. BotMerge uses session-level advisory locks, which [transaction pooling cannot preserve](https://neon.com/docs/connect/connection-pooling). The database role needs permission to create and update tables and indexes in its own schema.
 3. In the [Render dashboard](https://dashboard.render.com/), select **New → Blueprint**, connect the repository, choose the reviewed branch, and keep the root `render.yaml`. Review the [Blueprint setup steps](https://render.com/docs/infrastructure-as-code). Expect **one Free web service** and no additional resources. Leave automatic sync off if you want to review Blueprint changes before applying them.
 4. Supply the two private values below in Render. Confirm the plan before applying the Blueprint. Wait for **Live** and open the service's HTTPS URL.
-5. **If you already started BotMerge on this Neon database**, use your existing Neon workspace password or its local owner-password file. On a new, empty database, privately retrieve the generated `BOTMERGE_OWNER_PASSWORD` in Render's **Environment** settings. Sign in at the root URL and select **Change password**. Save the new password in a password manager. The initial value only creates a missing owner. Redeploying or editing this variable cannot reset an existing password.
+5. Choose **Original owner sign-in**. **If you already started BotMerge on this Neon database**, use your existing Neon workspace password or its local owner-password file. On a new, empty database, privately retrieve the generated `BOTMERGE_OWNER_PASSWORD` in Render's **Environment** settings. Sign in at the root URL and select **Change password**. Save the new password in a password manager. The initial value only creates a missing owner. Redeploying or editing this variable cannot reset an existing password.
 
 | Prompt | Value |
 | --- | --- |
@@ -19,7 +27,7 @@ Stop any local BotMerge process using this same database before running the host
 
 ## Verify before sharing access
 
-- Open `/healthz` on the service URL. Expect HTTP 200 with an empty body. In a signed-out window, `/v1/me` should return 401 and `/mcp` should return 404. The first visitor cannot claim the workspace.
+- Open `/healthz` on the service URL. Expect HTTP 200 with an empty body. In a signed-out window, `/v1/me` should return 401 and `/mcp` should return 404. A signed-out visitor can register a separate workspace. Verify that it starts empty and cannot preview another workspace’s bots.
 - Sign in and choose **New bot**. For a public API smoke test use the [URL-only examples and exact questions](../submission/README.md#try-the-live-dashboard). Skip the local setup instructions. Review the proposed GET and output fields, approve only the permitted reads, then publish the bot and open **Preview chat**. Check a follow-up and a question outside the bot's scope.
 - Restart the service once. Confirm the changed password still works and the same bot and publication are visible. Repeat after an idle period. Watch the Render logs, memory and provider quotas. An interrupted onboarding job resumes from its stored stage. A job marked failed needs an owner retry.
 - For external testing, use a separate authorized HTTPS site. Enter its exact origin under **Widget website**, choose **Prepare installation**, put the generated snippet in the site's home page HTML, then choose **Verify installation** and **Create visitor link**. Use a fresh browser to check a single-use link. A bare widget URL does not grant anonymous chat. Check that disconnecting the site blocks further messages.

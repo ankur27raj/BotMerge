@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS bm_event (
 CREATE TABLE IF NOT EXISTS bm_model_budget (
     day date PRIMARY KEY, attempts integer NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bm_tester_budget (
+    day date NOT NULL, tenant uuid NOT NULL REFERENCES bm_owner ON DELETE CASCADE,
+    attempts integer NOT NULL, PRIMARY KEY (day, tenant)
+);
 CREATE TABLE IF NOT EXISTS bm_inference (
     tenant uuid NOT NULL, bot uuid NOT NULL, receipt jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),

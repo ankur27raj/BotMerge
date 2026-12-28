@@ -41,12 +41,12 @@ class Benchmark:
         lock = Lock()
         remaining = allowance - prior
 
-        def bounded():
+        def bounded(tenant=None):
             nonlocal remaining
             with lock:
                 if remaining <= 0:
                     raise Conflict("Evaluation allowance reached")
-                reserve()
+                reserve(tenant)
                 remaining -= 1
 
         workspace.reserve_generation = bounded

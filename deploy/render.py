@@ -157,9 +157,12 @@ def platform(base, dsn):
 
     workspace.initialize()
     with workspace.connect() as db:
-        exists = db.execute("SELECT 1 FROM bm_owner WHERE name=%s", (OWNER,)).fetchone()
-    if not exists:
+        owner = db.execute("SELECT tenant FROM bm_owner WHERE name=%s", (OWNER,)).fetchone()
+    if not owner:
         workspace.create_owner(OWNER, password)
+        with workspace.connect() as db:
+            owner = db.execute("SELECT tenant FROM bm_owner WHERE name=%s", (OWNER,)).fetchone()
+    workspace.primary_tenant = owner["tenant"]
 
     tokens: dict = {}
     origins: dict = {}
@@ -175,6 +178,8 @@ def platform(base, dsn):
             start_worker=False,
             open_dashboard=False,
             allow_setup=False,
+            accounts=True,
+            allow_signup=os.getenv("BOTMERGE_ALLOW_SIGNUP", "true").lower() == "true",
         )
         supervise(app, workspace, gateway)
         yield app

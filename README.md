@@ -2,7 +2,7 @@
 
 [Judge guide](submission/README.md) · [Two-page brief](output/pdf/BotMerge.pdf) · [Walkthrough video](submission/BotMerge.mp4) · [Architecture](submission/architecture.svg) · [Public API results and limitations](evidence/07-ship.md)
 
-Open `submission/index.html` locally for the presentation. Run `uv run --frozen python -m demo.verify_submission` after setup to check the frozen files and score the included public receipts offline.
+Open `submission/index.html` locally for the presentation. Use the [historical checkout instructions](submission/README.md#fast-verification-without-a-model-key) to verify the frozen public evaluation separately from the newer account screens.
 
 BotMerge discovers customer-facing capabilities from a registered website and authorized API documentation. The local workspace connects a React owner dashboard and an embedded chat widget to PostgreSQL, Gemini and a private MCP gateway.
 
@@ -18,7 +18,9 @@ npm run build
 npm start
 ~~~
 
-Open [the dashboard](http://127.0.0.1:8790/). On first use of an empty database, choose **Use an existing local password file** and select `.botmerge/neon/owner-password`. On macOS, press Cmd+Shift+G in the file picker to open the hidden directory. Change the password after signing in. On a previously initialized database, use that owner's current password. Stopping the local server with Ctrl+C allows Neon to idle.
+Open [the dashboard](http://127.0.0.1:8790/). Testers choose **Sign up**, pick a nickname and a password of at least 12 characters, then choose **Create account**. Each account gets an empty workspace with its own bots and preview access. Use synthetic data only. Return with **Sign in**. There is no email or forgotten-password recovery.
+
+For the original deployment account, select **Original owner sign-in**. On first use of an empty database, choose **Use an existing local password file** and select `.botmerge/neon/owner-password`. On macOS, press Cmd+Shift+G in the file picker to open the hidden directory. Change the password after signing in. On a previously initialized database, use that owner's current password. Stopping the local server with Ctrl+C allows Neon to idle.
 
 On another checkout, link the intended project and branch using the Neon CLI and pull its private settings before starting. Follow the [Neon guide](docs/NEON.md). The local demo below uses an independent database and includes test sites.
 
@@ -49,7 +51,7 @@ Open [the local owner dashboard](http://127.0.0.1:8790/). On a new private works
 
 The service binds to loopback. Local knowledge ingestion does not require installation proof. A separate host must pass installation verification before receiving visitor links. The local snippet points to the current loopback service. Serving remote visitors requires a separately authorized HTTPS deployment. The crawler checks public network destinations, TLS and robots.txt. All business API calls use approved GETs through MCP. The gateway admits public reads with supported scalar path/query parameters, bounded JSON responses and reviewed output fields. It supplies its own identification header. Request bodies and unsupported credentials stay unavailable. Validated synthetic delegated reads use the separate host-binding flow below. The compatibility CLI still supports the original parameterless fixtures.
 
-Runtime reuses the published profile, lexical index and current tools across admitted sessions. ADK receives the current permitted terms, up to three relevant passages and up to three recent request descriptors from the viewer’s scoped session. Descriptors contain completed operation names, supplied arguments and citation IDs. Prior response values and credentials stay outside inference. A follow-up can reuse arguments only from an identifiable successful read of the same operation. The gateway checks the current grant, binding, argument schema and allowed fields on every read. The dashboard caps model reservations at 60 per local database per provider day and widget requests at 6 per viewer, 8 per tenant and 10 globally per rolling minute across processes sharing the database.
+Runtime reuses the published profile, lexical index and current tools across admitted sessions. ADK receives the current permitted terms, up to three relevant passages and up to three recent request descriptors from the viewer’s scoped session. Descriptors contain completed operation names, supplied arguments and citation IDs. Prior response values and credentials stay outside inference. A follow-up can reuse arguments only from an identifiable successful read of the same operation. The gateway checks the current grant, binding, argument schema and allowed fields on every read. The dashboard caps model reservations at 60 per database per Pacific day (including retries) and widget requests at 6 per viewer, 8 per tenant and 10 globally per rolling minute across processes sharing the database.
 
 ## Onboarding templates and runtime
 
